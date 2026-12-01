@@ -13,7 +13,9 @@ import { CooldownError, emptyLedger, sealLedger } from '../docs/js/core/ledger.j
 import { SetupError, connectStorage } from '../docs/js/core/storage-setup.js';
 import { LocalStore } from '../docs/js/core/store-local.js';
 import { discoverVault } from '../docs/js/core/vault.js';
-import { VAULT_TITLE, formatLedgerComment, formatVaultBody, parseVaultBody } from '../docs/js/core/vault-format.js';
+import {
+  UNCONFIGURED, VAULT_TITLE, formatLedgerComment, formatVaultBody, parseVaultBody, parseVaultFile,
+} from '../docs/js/core/vault-format.js';
 import { bake } from '../tools/bake-vault.mjs';
 import { createMockGitHub } from './mock-github.mjs';
 
@@ -507,13 +509,29 @@ test('discoverVault: файл → память браузера → публич
   assert.equal(fresh.status, 'unknown');
   assert.equal(fresh.error.kind, 'rate');
 
-  // 7) …но если сборка сайта сказала «не настроено», это надёжный ответ
+  // 7) «не настроено» в файле — не приговор (хранилище могли подключить после сборки сайта): всё равно «не знаю»
   file = { v: 1, configured: false };
-  const empty = await discoverVault({
+  const stale = await discoverVault({
     siteBase: 'https://site.test/kitty/', repo: w.repo, apiBase: w.gh.apiBase, fetchImpl,
     storage: new MemoryStorage(), shortMemory: new MemoryStorage(),
   });
-  assert.deepEqual(empty, { status: 'unconfigured' });
+  assert.equal(stale.status, 'unknown');
+  //    …а когда GitHub снова отвечает — находим хранилище, хотя файл устарел
+  w.gh.state.rateLimited = false;
+  const found = await discoverVault({
+    siteBase: 'https://site.test/kitty/', repo: w.repo, apiBase: w.gh.apiBase, fetchImpl,
+    storage: new MemoryStorage(), shortMemory: new MemoryStorage(),
+  });
+  assert.equal(found.source, 'api');
+  assert.equal(found.vault.issue, res.issue);
+
+  // 7б) viaApi: спрашиваем GitHub напрямую, даже если файл и память говорят другое
+  file = { v: 1, configured: true, issue: 999, token: res.token };
+  assert.equal((await discover()).vault.issue, 999, 'обычно файл главнее');
+  const direct = await discover({ viaApi: true });
+  assert.deepEqual([direct.source, direct.vault.issue], ['api', res.issue]);
+  file = null;
+  w.gh.state.rateLimited = true;
 
   // 8) сайт недоступен целиком — не падаем
   siteDown = true;
@@ -543,6 +561,13 @@ test('демо-режим: две вкладки одного браузера �
   assert.ok(!storage.getItem('gkp.demo.ledger.murk').includes('демо'), 'и в демо данные зашифрованы');
 });
 
+test('в репозитории лежит заготовка vault.json: «хранилище не подключено»', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const file = JSON.parse(await readFile(new URL('../docs/vault.json', import.meta.url), 'utf8'));
+  assert.deepEqual(file, UNCONFIGURED, 'настоящий файл создаёт сборка сайта, в git — только заготовка');
+  assert.equal(parseVaultFile(file), null);
+});
+
 test('часы сверяются с сервером', async () => {
   const skew = 10 * 60 * 1000;
   const headers = () => new Headers({ date: new Date(Date.now() + skew).toUTCString() });
@@ -551,6 +576,14 @@ test('часы сверяются с сервером', async () => {
 
   assert.equal(await syncClock('https://site.test/x', async () => ({ headers: new Headers({ date: new Date().toUTCString() }) })), true);
   assert.equal(clockNow() - Date.now() < 5, true, 'мелкое расхождение не трогаем');
+
+  // ответ из кэша CDN: в Date может стоять и время выдачи, и время создания (тогда «сейчас» = Date + Age)
+  for (const dateShift of [0, -300_000]) {
+    _setOffsetForTests(777_000);
+    const cached = new Headers({ date: new Date(Date.now() + dateShift).toUTCString(), age: '300' });
+    assert.equal(await syncClock('https://site.test/x', async () => ({ headers: cached })), true);
+    assert.ok(Math.abs(clockNow() - Date.now()) < 5, 'кэш CDN не сбивает часы');
+  }
 
   _setOffsetForTests(1234);
   assert.equal(await syncClock('https://site.test/x', async () => { throw new TypeError('offline'); }), false);

@@ -29,11 +29,15 @@ export async function syncClock(url, fetchImpl = (...args) => globalThis.fetch(.
     const header = res.headers.get('date');
     const serverSec = header ? Date.parse(header) : NaN;
     if (!Number.isFinite(serverSec)) return false;
-    const age = Number(res.headers.get('age')) || 0;
-    // Date округлён до секунды вниз → в среднем сервер «на полсекунды впереди» значения заголовка.
-    const serverNow = serverSec + age * 1000 + 500;
     const localMid = sentAt + elapsed / 2;
-    const offset = serverNow - localMid;
+    // Date округлён до секунды вниз → в среднем сервер «на полсекунды впереди» значения заголовка.
+    // Если ответ всё-таки пришёл из кэша CDN, заголовок Age говорит, сколько он там пролежал. Одни серверы
+    // пишут в Date время выдачи, другие — время создания ответа (тогда «сейчас» = Date + Age).
+    // Берём тот вариант, что ближе к часам устройства; без кэша (Age: 0) оба совпадают.
+    const age = Math.max(0, Number(res.headers.get('age')) || 0);
+    const offset = [serverSec + 500, serverSec + age * 1000 + 500]
+      .map((serverNow) => serverNow - localMid)
+      .reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
     // Расхождение до пары секунд — это погрешность измерения, а не кривые часы.
     offsetMs = Math.abs(offset) < 2500 ? 0 : Math.round(offset);
     synced = true;

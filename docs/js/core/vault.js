@@ -1,8 +1,8 @@
 // Поиск хранилища: где лежат очки и зашифрованный ключ доступа к ним.
 //
-//   1. vault.json рядом с сайтом — его «запекает» GitHub Actions при публикации (быстро и надёжно);
+//   1. vault.json рядом с сайтом — его «запекает» сборка, если сайт публикуется через GitHub Actions;
 //   2. память этого браузера (то, что нашли в прошлый раз);
-//   3. публичный GitHub API — запасной путь, пока файл ещё не запёкся.
+//   3. публичный GitHub API — без ключа, поэтому редко и с запоминанием ответа.
 
 import { ApiError, DEFAULT_API, GitHubApi, findVaultIssue } from './github.js';
 import { parseVaultBody, parseVaultFile } from './vault-format.js';
@@ -28,10 +28,16 @@ export function rememberVault(storage, repo, vault, shortMemory = globalThis.ses
   } catch { /* приватный режим — не страшно */ }
 }
 
+export function forgetVault(storage) {
+  try {
+    storage.removeItem(CACHE_KEY);
+  } catch { /* ok */ }
+}
+
 function recentlyEmpty(shortMemory, repo) {
   try {
     const data = JSON.parse(shortMemory?.getItem(NONE_KEY) ?? 'null');
-    return data?.repo === repo && Date.now() - data.at < NONE_TTL_MS && Date.now() >= data.at;
+    return data?.repo === repo && Date.now() - data.at < NONE_TTL_MS;
   } catch {
     return false;
   }
@@ -43,19 +49,27 @@ function markEmpty(shortMemory, repo) {
   } catch { /* ok */ }
 }
 
-export function forgetVault(storage) {
+/** Читает vault.json рядом с сайтом. → разобранный JSON или null, если файла нет. */
+async function readBakedFile(siteBase, fetchImpl, fresh) {
   try {
-    storage.removeItem(CACHE_KEY);
-  } catch { /* ok */ }
+    const url = new URL('vault.json', siteBase);
+    if (fresh) url.searchParams.set('t', Date.now().toString(36));
+    const res = await fetchImpl(url.href, { cache: 'no-cache' });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null; // файла нет или нет сети — идём дальше
+  }
 }
 
 /**
- * @returns одно из:
- *   { status: 'ready', vault: { issue, token }, source: 'file' | 'cache' | 'api' }
- *   { status: 'unconfigured' }            — хранилище ещё не подключали (работаем в демо-режиме)
- *   { status: 'unknown', error }          — не удалось выяснить (нет сети / лимит GitHub)
+ * Ищет общее хранилище.
  *
- * fresh: true — не верить кэшу (нужно, когда сохранённый токен перестал работать).
+ * → { status: 'ready', vault: { issue, token }, source: 'file' | 'cache' | 'api' }
+ *   { status: 'unconfigured' }       — хранилище ещё не подключали (сайт работает в демо-режиме)
+ *   { status: 'unknown', error }     — выяснить не удалось: нет сети или GitHub просит подождать
+ *
+ * fresh: true  — не верить памяти браузера (нужно, когда сохранённый ключ доступа перестал работать);
+ * viaApi: true — спросить напрямую у GitHub, минуя и файл, и память (файл на сайте мог устареть).
  */
 export async function discoverVault({
   siteBase,
@@ -65,29 +79,27 @@ export async function discoverVault({
   storage = globalThis.localStorage,
   shortMemory = globalThis.sessionStorage,
   fresh = false,
+  viaApi = false,
 }) {
-  let fileSaysEmpty = false;
+  if (viaApi) fresh = true;
 
-  try {
-    const url = new URL('vault.json', siteBase);
-    if (fresh) url.searchParams.set('t', Date.now().toString(36));
-    const res = await fetchImpl(url.href, { cache: 'no-cache' });
-    if (res.ok) {
-      const json = await res.json();
-      const vault = parseVaultFile(json);
-      if (vault) {
-        rememberVault(storage, repo, vault, shortMemory);
-        return { status: 'ready', vault, source: 'file' };
-      }
-      fileSaysEmpty = json?.configured === false;
+  // 1. Файл, запечённый в сайт при публикации. «Не настроено» в нём — не приговор:
+  //    хранилище могли подключить уже после сборки, поэтому тогда идём дальше.
+  if (!viaApi) {
+    const vault = parseVaultFile(await readBakedFile(siteBase, fetchImpl, fresh));
+    if (vault) {
+      rememberVault(storage, repo, vault, shortMemory);
+      return { status: 'ready', vault, source: 'file' };
     }
-  } catch { /* файла нет (локальный запуск, классический Pages) — идём дальше */ }
+  }
 
+  // 2. Память браузера.
   const cached = readCache(storage, repo);
   if (cached && !fresh) return { status: 'ready', vault: cached, source: 'cache' };
 
   if (!cached && !fresh && recentlyEmpty(shortMemory, repo)) return { status: 'unconfigured' };
 
+  // 3. Публичный GitHub API.
   try {
     const issue = await findVaultIssue(new GitHubApi({ base: apiBase, fetchImpl }), repo);
     if (issue) {
@@ -100,8 +112,8 @@ export async function discoverVault({
     return { status: 'unconfigured' };
   } catch (error) {
     if (cached) return { status: 'ready', vault: cached, source: 'cache' };
-    // Репозитория нет или он закрыт, либо сборка сайта уже сказала «не настроено» — значит, подключать нечего.
-    if (fileSaysEmpty || (error instanceof ApiError && error.kind === 'notfound')) return { status: 'unconfigured' };
+    // Репозитория нет (или он закрытый) — значит, и подключать нечего.
+    if (error instanceof ApiError && error.kind === 'notfound') return { status: 'unconfigured' };
     return { status: 'unknown', error };
   }
 }
