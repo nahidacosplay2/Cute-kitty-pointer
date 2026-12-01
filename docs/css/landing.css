@@ -1,0 +1,253 @@
+/* ==========================================================================
+   Главная: «Кто ты, котик?» — две двери, ночная (murk) и солнечная (rere).
+   ========================================================================== */
+
+.landing-page {
+  --seam: 50%;
+  background: #0b1648;
+  color: #2c2440;
+  /* наклейки и искорки могут выглядывать за край — пусть не появляется прокрутка вбок */
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* фон: ночь слева, солнышко справа, между ними — мягкий косой шов */
+.landing-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.landing-bg__night,
+.landing-bg__day { position: absolute; inset: 0; }
+.landing-bg__night {
+  background:
+    radial-gradient(700px 520px at 12% 8%, rgba(42, 112, 255, .6), transparent 62%),
+    radial-gradient(620px 520px at 22% 96%, rgba(96, 64, 255, .4), transparent 62%),
+    linear-gradient(180deg, #050a24, #0b1648 55%, #060b2a);
+}
+.landing-bg__day {
+  background:
+    radial-gradient(700px 520px at 92% 6%, #ffdf6b, rgba(255, 223, 107, 0) 62%),
+    radial-gradient(620px 520px at 84% 100%, #ffc98f, rgba(255, 201, 143, 0) 62%),
+    linear-gradient(180deg, #fff6d6, #ffe9a6);
+  clip-path: polygon(calc(var(--seam) + 9%) 0, 100% 0, 100% 100%, calc(var(--seam) - 9%) 100%);
+}
+.landing-bg__day::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 164, 20, .28) 3px, transparent 3.5px);
+  background-size: 28px 28px;
+}
+.landing-bg .fx-ambient { position: absolute; }
+
+.landing {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: min(100% - 24px, 860px);
+  margin-inline: auto;
+  padding: max(18px, env(safe-area-inset-top)) 0 calc(18px + env(safe-area-inset-bottom));
+  /* колонка на весь экран: двери растягиваются на всё свободное место (см. .doors), остальное — по центру */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(16px, 3.4vh, 30px);
+  transition: opacity .35s;
+}
+/* пока скрипт решает, не отправить ли котика сразу на его страничку, — ничего не показываем;
+   если скрипт не загрузился, страница всё равно появится через секунду */
+.is-loading .landing { opacity: 0; animation: landing-reveal 0s 1.2s forwards; }
+@keyframes landing-reveal { to { opacity: 1; } }
+
+/* ---------- заголовок-наклейка ---------- */
+.landing__head {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: min(100%, 520px);
+  margin-top: clamp(38px, 5.5vh, 46px);
+  padding: 24px 20px 20px;
+  text-align: center;
+  background: #fffdf6;
+  border: 3px solid #3b2412;
+  border-radius: 34px;
+  box-shadow: 0 7px 0 #3b2412, 0 26px 50px rgba(0, 6, 40, .35);
+  animation: head-in .8s var(--spring) both;
+}
+@keyframes head-in { from { opacity: 0; transform: translateY(-30px) rotate(-3deg) scale(.9); } }
+.landing__head h1 {
+  font-family: var(--font-cute);
+  font-size: clamp(2rem, 9vw, 3.2rem);
+  line-height: 1.05;
+  color: #3b2412;
+}
+.landing__ask {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 5px 16px 6px;
+  border-radius: 999px;
+  background: #3b2412;
+  color: #fff6d6;
+  font-family: var(--font-cute);
+  font-size: clamp(1.05rem, 4.6vw, 1.35rem);
+  line-height: 1.2;
+}
+.landing__star {
+  position: absolute;
+  width: clamp(74px, 20vw, 118px);
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .28));
+  animation: star-bob 3.4s ease-in-out infinite;
+}
+.landing__star--plus { top: clamp(-62px, -11vw, -44px); left: -4px; --tilt: -14deg; }
+.landing__star--minus { top: clamp(-58px, -10vw, -40px); right: -4px; --tilt: 13deg; animation-delay: -1.7s; }
+@keyframes star-bob {
+  0%, 100% { transform: rotate(var(--tilt)) translateY(0); }
+  50% { transform: rotate(calc(var(--tilt) * .6)) translateY(-8px); }
+}
+
+/* ---------- двери ---------- */
+.doors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(12px, 3vw, 28px);
+  align-items: stretch;
+  /* двери занимают всё, что осталось от экрана после заголовка и подписи, но в разумных пределах */
+  flex: 1 1 300px;
+  min-height: 300px;
+  max-height: 560px;
+}
+.door {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 30px;
+  color: var(--ink);
+  text-decoration: none;
+  isolation: isolate;
+  transition: transform .45s var(--spring), box-shadow .3s, filter .3s;
+  animation: door-in .8s var(--spring) both;
+}
+.door--murk { animation-delay: .1s; --tilt: -1.5deg; }
+.door--rere { animation-delay: .2s; --tilt: 1.5deg; }
+@keyframes door-in { from { opacity: 0; transform: translateY(40px) scale(.92); } }
+.door:hover,
+.door:focus-visible { transform: translateY(-8px) rotate(var(--tilt)) scale(1.02); }
+.door:active { transform: scale(.97); transition-duration: .1s; }
+.doors:hover .door:not(:hover) { filter: saturate(.7) brightness(.92); }
+
+.door__art { position: relative; display: block; min-height: 0; overflow: hidden; }
+.door__art img { width: 100%; height: 100%; transition: transform .7s var(--ease-out); }
+.door:hover .door__art img { transform: scale(1.07); }
+.door__body {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 10px 10px 16px;
+  text-align: center;
+}
+.door__who {
+  font-size: .72rem;
+  font-weight: 900;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.door__nick { font-family: var(--font-display); line-height: 1.15; }
+.door__go { margin-top: 10px; pointer-events: none; }
+
+/* murk: ночное окно с молниями */
+.door--murk {
+  background: linear-gradient(180deg, #13246e, #070f3a);
+  border: 2px solid rgba(126, 200, 255, .55);
+  box-shadow: 0 0 0 5px rgba(99, 230, 255, .1), 0 0 44px rgba(60, 150, 255, .55), 0 26px 50px rgba(0, 4, 30, .6);
+}
+.door--murk .door__art img { object-fit: cover; object-position: 50% 9%; }
+.door--murk .door__art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 10, 50, 0) 0 3px, rgba(0, 10, 50, .1) 3px 4px),
+    linear-gradient(180deg, transparent 62%, #0a1446 100%);
+}
+.door--murk .door__nick {
+  font-size: clamp(1.25rem, 6.4vw, 2rem);
+  color: #9df4ff;
+  text-shadow: 0 0 22px rgba(99, 230, 255, .7), 0 3px 0 #1c5fc9;
+}
+.door--murk .door__body { margin-top: -6px; background: #0a1446; }
+.door--murk::before,
+.door--murk::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  border: 3px solid #63e6ff;
+  filter: drop-shadow(0 0 7px rgba(99, 230, 255, .8));
+  pointer-events: none;
+}
+.door--murk::before { top: -2px; left: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 30px; }
+.door--murk::after { right: -2px; bottom: -2px; border-left: 0; border-top: 0; border-bottom-right-radius: 30px; }
+
+/* rere: солнечная наклейка */
+.door--rere {
+  background: #fffdf6;
+  border: 3px solid #3b2412;
+  box-shadow: 0 7px 0 #3b2412, 0 26px 44px rgba(150, 90, 0, .3);
+}
+.door--rere .door__art {
+  background:
+    radial-gradient(circle at 50% 46%, #fff3b8 0 22%, transparent 60%),
+    repeating-conic-gradient(from 0deg at 50% 46%, #ffd23a 0 12deg, #ffe680 12deg 24deg);
+  border-bottom: 3px solid #3b2412;
+}
+.door--rere .door__art img {
+  object-fit: contain;
+  object-position: 50% 100%;
+  transform-origin: 46% 100%;
+  transform: scale(1.16);
+  filter: drop-shadow(0 6px 0 rgba(59, 36, 18, .14));
+}
+.door--rere:hover .door__art img { transform: scale(1.24); }
+.door--rere .door__nick { font-size: clamp(1.9rem, 9.5vw, 2.9rem); color: #3b2412; line-height: 1; }
+
+/* галочка «тебя тут помнят» (её добавляет landing.js) */
+.door__go svg { width: 1.1em; height: 1.1em; margin-right: -.2em; }
+
+.landing__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  padding: 8px 14px;
+  flex: none;
+  align-self: center;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, .92);
+  box-shadow: 0 4px 14px rgba(0, 6, 40, .18);
+  color: #86603a;
+  font-size: .8rem;
+  font-weight: 800;
+  text-align: center;
+}
+.landing__foot a { color: #3b2412; }
+.landing__foot a:hover { color: #f07800; }
+
+@media (min-width: 720px) {
+  .landing { width: min(100% - 48px, 860px); }
+  /* на большом экране наклейки крупнее и торчат выше — оставляем им место, чтобы не упирались в край */
+  .landing__head { margin-top: clamp(54px, 8vh, 72px); }
+  .landing__star--plus { left: -30px; }
+  .landing__star--minus { right: -28px; }
+  .doors { max-height: 600px; }
+  .door__body { padding: 14px 16px 22px; }
+  .door__go { font-size: 1rem; }
+}
+/* невысокий широкий экран (ноутбук): заголовок в одну строку, чтобы дверям досталось больше места */
+@media (min-width: 720px) and (max-height: 900px) {
+  .landing__head { width: min(100%, 640px); padding-block: 18px 16px; }
+  .landing__head h1 { font-size: 3rem; white-space: nowrap; }
+}

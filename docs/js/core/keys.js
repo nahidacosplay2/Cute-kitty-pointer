@@ -1,0 +1,111 @@
+// Как устроена защита (коротко):
+//
+//   пароль ──PBKDF2──▶ личный ключ ─┬─AES-GCM─▶ общий ключ хранилища (VK)
+//                                   │             ├─HKDF─▶ dataKey   (шифрует очки и историю)
+//                                   │             └─HKDF─▶ tokenKey  (шифрует ключ доступа к GitHub)
+//                                   └─AES-GCM─▶ личный ключ подписи (им котик подписывает свою ведомость)
+//
+// В коде сайта нет ни паролей, ни ключей — только соль, «сейфы», которые открываются правильным
+// паролем, и открытые ключи для проверки подписей (js/auth-config.js). Неправильный пароль просто
+// ничего не расшифрует, поэтому проверку нельзя «обойти», поправив пару строк в коде.
+//
+// Подпись нужна для правила «свои очки менять нельзя»: очки murk записаны в ведомости rere,
+// а подписать её может только тот, кто знает пароль rere.
+
+import { AUTH } from '../auth-config.js';
+import {
+  derivePasswordKey, fromB64u, generateSigningPair, hkdf, importAesKey, importSignKey, importVerifyKey, open,
+  randomBytes, seal, toB64u, utf8,
+} from './crypto.js';
+
+export class WrongPasswordError extends Error {
+  constructor() {
+    super('wrong password');
+    this.name = 'WrongPasswordError';
+  }
+}
+
+const vkAad = (user) => `kitty/vk/v1/${user}`;
+const signAad = (user) => `kitty/sign/v1/${user}`;
+const TOKEN_AAD = 'kitty/token/v1';
+
+/** Пароль → личный ключ. Его же кладём в cookie, чтобы не спрашивать пароль заново. */
+export async function userKeyFromPassword(user, password, auth = AUTH) {
+  const entry = auth.users[user];
+  if (!entry) throw new WrongPasswordError();
+  return derivePasswordKey(password, fromB64u(entry.salt), auth.kdf.iterations);
+}
+
+/** Открывает сейфы пользователя «сырыми» байтами. Бросает WrongPasswordError, если ключ (пароль) не подошёл. */
+export async function unlockRaw(user, userKey, auth = AUTH) {
+  const entry = auth.users[user];
+  if (!entry || !(userKey instanceof Uint8Array) || userKey.length !== 32) throw new WrongPasswordError();
+  try {
+    const key = await importAesKey(userKey);
+    const vk = await open(key, entry.wrap, vkAad(user));
+    if (vk.length !== 32) throw new Error('bad vault key');
+    const signPkcs8 = await open(key, entry.sign, signAad(user));
+    return { vk, signPkcs8 };
+  } catch {
+    throw new WrongPasswordError();
+  }
+}
+
+/** Личный ключ → { vk, signKey }: общий ключ хранилища и ключ для подписи своей ведомости. */
+export async function unlockUser(user, userKey, auth = AUTH) {
+  const { vk, signPkcs8 } = await unlockRaw(user, userKey, auth);
+  return { vk, signKey: await importSignKey(signPkcs8) };
+}
+
+/** Открытые ключи обоих котиков — для проверки подписей. → { murk, rere } */
+export async function loadVerifyKeys(auth = AUTH) {
+  const out = {};
+  for (const [user, entry] of Object.entries(auth.users)) out[user] = await importVerifyKey(fromB64u(entry.pub));
+  return out;
+}
+
+/** Общий ключ → рабочие ключи приложения. */
+export async function deriveAppKeys(vk) {
+  const [dataRaw, tokenRaw] = await Promise.all([hkdf(vk, 'kitty/data/v1'), hkdf(vk, 'kitty/token/v1')]);
+  const [dataKey, tokenKey] = await Promise.all([importAesKey(dataRaw), importAesKey(tokenRaw)]);
+  return { dataKey, tokenKey };
+}
+
+export function sealToken(tokenKey, token) {
+  return seal(tokenKey, utf8.encode(token), TOKEN_AAD);
+}
+
+export async function openToken(tokenKey, blob) {
+  return utf8.decode(await open(tokenKey, blob, TOKEN_AAD));
+}
+
+/**
+ * Собирает содержимое js/auth-config.js для заданных паролей.
+ * `keep` = { vk, sign: { murk: pkcs8, rere: pkcs8 }, pub: { murk, rere } } — если передать прежние ключи,
+ * уже накопленные очки останутся на месте после смены паролей.
+ */
+export async function buildAuthConfig({ passwords, iterations = 600_000, keep = null }) {
+  const vk = keep?.vk ?? randomBytes(32);
+  const users = {};
+  for (const [user, password] of Object.entries(passwords)) {
+    const salt = randomBytes(16);
+    const userKey = await importAesKey(await derivePasswordKey(password, salt, iterations));
+    let pub;
+    let signPkcs8;
+    if (keep) {
+      pub = keep.pub[user];
+      signPkcs8 = keep.sign[user];
+    } else {
+      const pair = await generateSigningPair();
+      pub = toB64u(pair.publicRaw);
+      signPkcs8 = pair.privatePkcs8;
+    }
+    users[user] = {
+      salt: toB64u(salt),
+      wrap: await seal(userKey, vk, vkAad(user)),
+      pub,
+      sign: await seal(userKey, signPkcs8, signAad(user)),
+    };
+  }
+  return { v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations }, users };
+}

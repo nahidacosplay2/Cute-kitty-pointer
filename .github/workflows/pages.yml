@@ -1,0 +1,81 @@
+# Публикует сайт (папка docs/) на GitHub Pages — для режима «Source: GitHub Actions».
+#
+# Сайт работает и в простом режиме «Deploy from a branch → main → /docs» — тогда этот
+# сценарий ничего не делает (первая задача увидит, что публикация идёт не через Actions, и остановится).
+#
+# Запускается:
+#   • при каждом пуше в main;
+#   • когда владелец репозитория создаёт / меняет служебную запись «kitty-vault»
+#     (её делает страница настройки сайта) — тогда в сайт «запекается» свежий
+#     файл vault.json с зашифрованным ключом доступа к хранилищу очков;
+#   • вручную: вкладка Actions → Deploy kitty site → Run workflow.
+name: Deploy kitty site
+
+on:
+  push:
+    branches: [main]
+  issues:
+    types: [opened, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Как публикуется сайт?
+    # На события issues реагируем, только если это служебная запись владельца.
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.issue.user.login == github.repository_owner &&
+       github.event.issue.title == 'kitty-vault')
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - name: Узнаём режим GitHub Pages
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.build_type' 2>/dev/null || true)"
+          mode="${mode:-off}"
+          echo "mode=${mode}" >> "$GITHUB_OUTPUT"
+          case "$mode" in
+            workflow) echo "GitHub Pages публикуется через Actions — собираем сайт." ;;
+            legacy)   echo "::notice title=Good Kitty Points::Сайт публикуется прямо из ветки (Deploy from a branch) — этому сценарию делать нечего." ;;
+            *)        echo "::notice title=Good Kitty Points::GitHub Pages ещё не включён. Включи: Settings → Pages → Source → «Deploy from a branch» (main, /docs) или «GitHub Actions»." ;;
+          esac
+
+  deploy:
+    name: Публикация
+    needs: check
+    if: needs.check.outputs.mode == 'workflow'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Bake vault.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/bake-vault.mjs docs/vault.json
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

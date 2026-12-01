@@ -1,0 +1,11 @@
+{
+  "name": "cute-kitty-pointer",
+  "private": true,
+  "description": "Good Kitty Points — милый сайт на двоих (murk и rere)",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/dev-server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "passwords": "node tools/make-auth.mjs"
+  }
+}

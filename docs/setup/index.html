@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Настройка · Good Kitty Points</title>
+  <meta name="description" content="Одноразовое подключение общего хранилища очков.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#efe6ff">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" type="image/png" href="../assets/img/favicon.png">
+  <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/base.css">
+  <link rel="stylesheet" href="../css/setup.css">
+  <script type="module" src="../js/setup.js"></script>
+</head>
+<body class="theme-setup">
+  <div class="scene" aria-hidden="true"><div class="fx-ambient" id="ambient"></div></div>
+
+  <main class="setup">
+    <header class="setup__head">
+      <a class="setup__back" href="../?choose">на главную</a>
+      <img class="setup__star" src="../assets/img/sticker-plus.webp" width="320" height="314" alt="">
+      <h1>Настройка хранилища</h1>
+      <p>Делается один раз хозяином сайта. После этого очки murk и rere живут в интернете и видны с любых устройств.</p>
+    </header>
+
+    <p class="status" id="status" role="status" data-state="wait"><span class="spinner" aria-hidden="true"></span><span>Проверяю, подключено ли хранилище…</span></p>
+
+    <section class="card step" id="step-login" aria-labelledby="h-login">
+      <h2 id="h-login"><span class="step__n" aria-hidden="true">1</span>Кто ты, котик?</h2>
+      <p class="step__lead">Настройка открывается секретным словом — любым из двух.</p>
+      <div id="login-slot"></div>
+    </section>
+
+    <section class="card step" id="step-token" aria-labelledby="h-token">
+      <h2 id="h-token"><span class="step__n" aria-hidden="true">2</span>Создай ключ доступа</h2>
+      <p class="step__lead">Сайту нужен ключ (token), который разрешает писать в раздел Issues этого репозитория — и больше никуда. В Issues и будут лежать очки, в зашифрованном виде.</p>
+      <ol class="checklist">
+        <li>Нажми кнопку ниже и войди в GitHub под аккаунтом <b class="js-owner">хозяина репозитория</b>.</li>
+        <li>В блоке <b>Repository access</b> выбери <b>Only select repositories</b> и отметь <b class="js-repo">этот репозиторий</b>.</li>
+        <li>В блоке <b>Permissions</b> должно стоять <b>Issues — Read and write</b>. Ссылка выставит это сама, просто проверь.</li>
+        <li>Нажми <b>Generate token</b> и скопируй ключ. Он начинается с <code>github_pat_</code>.</li>
+      </ol>
+      <a class="btn btn--block" id="pat-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Открыть GitHub</a>
+    </section>
+
+    <section class="card step" id="step-connect" aria-labelledby="h-connect">
+      <h2 id="h-connect"><span class="step__n" aria-hidden="true">3</span>Вставь ключ сюда</h2>
+      <form class="connect" id="connect-form" novalidate autocomplete="off">
+        <label class="sr-only" for="token">Ключ доступа GitHub</label>
+        <div class="field field--password">
+          <input class="input" id="token" name="token" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+          <button class="field__eye" type="button" id="token-eye" aria-label="Показать ключ" aria-pressed="false"></button>
+        </div>
+        <button class="btn btn--block" type="submit" id="connect-btn">Подключить</button>
+      </form>
+      <ol class="progress" id="progress" hidden>
+        <li data-step="token">Проверяю ключ</li>
+        <li data-step="repo">Проверяю доступ к репозиторию</li>
+        <li data-step="vault">Шифрую ключ и сохраняю</li>
+        <li data-step="tidy">Навожу порядок</li>
+      </ol>
+      <p class="setup__error" id="connect-error" role="alert"></p>
+    </section>
+
+    <section class="card step step--done" id="step-done" hidden aria-labelledby="h-done">
+      <img class="done__star" src="../assets/img/sticker-plus.webp" width="320" height="314" alt="">
+      <h2 id="h-done">Готово! Хранилище подключено</h2>
+      <p class="step__lead" id="done-text">Теперь очки общие. Счёт начинается с нуля — то, что было в демо-режиме, осталось только в том браузере.</p>
+      <div class="done__links">
+        <a class="btn btn--murk" href="../murk/">Страничка murk</a>
+        <a class="btn btn--rere" href="../rere/">Страничка rere</a>
+      </div>
+      <p class="step__note">На других устройствах ничего настраивать не нужно — достаточно открыть страничку и ввести секретное слово.</p>
+    </section>
+
+    <details class="card faq">
+      <summary>А это безопасно?</summary>
+      <ul>
+        <li>Ключ шифруется вашими секретными словами и кладётся в закрытую запись <code>kitty-vault</code> в Issues. Без секретного слова его не прочитать.</li>
+        <li>Ключ даёт доступ только к Issues одного этого репозитория — ни к коду, ни к другим репозиториям.</li>
+        <li>Очки и подписи «за что» тоже зашифрованы: посторонний увидит в Issues только набор букв.</li>
+        <li>Если ключ перестанет работать или ты захочешь его заменить — удали его на GitHub (Settings › Developer settings › Personal access tokens) и пройди настройку ещё раз. Очки при этом сохранятся.</li>
+      </ul>
+    </details>
+  </main>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <div class="fx-layer" id="fx" aria-hidden="true"></div>
+  <noscript>
+    <p style="position:relative;z-index:2;padding:24px;text-align:center;font-weight:800">Этой страничке нужен JavaScript — включи его, котик :3</p>
+  </noscript>
+</body>
+</html>

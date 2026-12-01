@@ -1,0 +1,7 @@
+Fonts bundled with this site (all under the SIL Open Font License 1.1, https://openfontlicense.org):
+
+  • Nunito         — Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
+  • Shantell Sans  — Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
+  • Press Start 2P — Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net)
+
+The .woff2 files were taken from the @fontsource packages.

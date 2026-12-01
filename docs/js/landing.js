@@ -1,0 +1,32 @@
+// Главная страница: выбор «кто ты, котик?».
+
+import { hasSession } from './session.js';
+import { svg } from './ui/dom.js';
+import { ambient, clickSparkles } from './ui/fx.js';
+import { ICONS } from './ui/icons.js';
+
+const USERS = ['murk', 'rere'];
+const remembered = USERS.filter((user) => hasSession(user));
+const choosing = new URLSearchParams(location.search).has('choose');
+
+// Если на этом устройстве запомнен ровно один котик — сразу ведём его домой.
+// Ссылка «я другой котик» (?choose) показывает выбор всегда.
+if (remembered.length === 1 && !choosing) {
+  location.replace(`${remembered[0]}/`);
+} else {
+  document.documentElement.classList.remove('is-loading');
+  // котиков, которых это устройство помнит, отмечаем галочкой: пароль у них не спросят
+  for (const user of remembered) {
+    const door = document.querySelector(`.door[data-user="${user}"]`);
+    door?.classList.add('is-remembered');
+    door?.querySelector('.door__go')?.append(svg(ICONS.check));
+  }
+
+  ambient(document.querySelector('#ambient-night'), {
+    count: 40, colors: ['#ffffff', '#9df4ff', '#63e6ff', '#7aa8ff'], shapes: ['star4', 'dot', 'dot'], size: [3, 13],
+  });
+  ambient(document.querySelector('#ambient-day'), {
+    count: 26, colors: ['#ffffff', '#ffc21a', '#ff9d0a', '#ff7b6b'], shapes: ['star5', 'star4'], size: [8, 20], anim: 'drift',
+  });
+  clickSparkles(document.querySelector('#fx'), ['#ffffff', '#9df4ff', '#ffd23a', '#ff8a5c']);
+}
