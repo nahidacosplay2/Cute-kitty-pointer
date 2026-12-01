@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Котик заблудился · Good Kitty Points</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#efe6ff">
+  <script>
+    // GitHub Pages показывает эту страничку по ЛЮБОМУ несуществующему адресу, на любой «глубине»,
+    // поэтому путь к корню сайта вычисляем сами: /<репозиторий>/ на *.github.io,
+    // просто / — на своём домене и при локальном запуске.
+    var KITTY_BASE = (function () {
+      var first = location.pathname.split('/').filter(Boolean)[0] || '';
+      var pages = ['murk', 'rere', 'setup', 'js', 'css', 'assets'];
+      var isRepo = /^[A-Za-z0-9_-]+$/.test(first) && pages.indexOf(first) < 0;
+      return /\.github\.io$/i.test(location.hostname) && isRepo ? '/' + first + '/' : '/';
+    })();
+    document.write(
+      '<link rel="icon" type="image/png" href="' + KITTY_BASE + 'assets/img/favicon.png">' +
+      '<link rel="stylesheet" href="' + KITTY_BASE + 'css/base.css">' +
+      '<link rel="stylesheet" href="' + KITTY_BASE + 'css/setup.css">'
+    );
+  </script>
+  <style>
+    .lost {
+      position: relative;
+      z-index: 1;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 96px 16px 32px;
+    }
+    .lost__card {
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+      width: min(100%, 420px);
+      padding: 0 22px 26px;
+      text-align: center;
+    }
+    .lost__star {
+      width: 156px;
+      margin-top: -82px;
+      filter: drop-shadow(0 8px 10px rgba(60, 40, 140, .25));
+      animation: lost-bob 3.2s ease-in-out infinite;
+    }
+    .lost h1 { font-family: var(--font-cute, cursive); font-size: clamp(1.7rem, 8vw, 2.3rem); line-height: 1.1; }
+    .lost p { color: var(--ink-soft, #6a5c8f); font-weight: 700; }
+    .lost .btn { margin-top: 8px; }
+    @keyframes lost-bob {
+      0%, 100% { transform: rotate(9deg) translateY(0); }
+      50% { transform: rotate(4deg) translateY(-8px); }
+    }
+    @media (prefers-reduced-motion: reduce) { .lost__star { animation: none; } }
+  </style>
+</head>
+<body class="theme-setup">
+  <div class="scene" aria-hidden="true"></div>
+
+  <main class="lost">
+    <div class="card lost__card">
+      <img class="lost__star" id="star" width="320" height="312" alt="">
+      <h1>Мяу? Тут пусто</h1>
+      <p>Такой странички нет — похоже, котик свернул не туда.</p>
+      <a class="btn" id="home" href="/">На главную</a>
+    </div>
+  </main>
+
+  <script>
+    document.getElementById('star').src = KITTY_BASE + 'assets/img/sticker-minus.webp';
+    document.getElementById('home').href = KITTY_BASE;
+  </script>
+</body>
+</html>

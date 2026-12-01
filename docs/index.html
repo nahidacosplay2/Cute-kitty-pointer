@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru" class="is-loading">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Good Kitty Points</title>
+  <meta name="description" content="Good Kitty Points — звёздочки для хороших котиков murk и rere.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0b1648">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="icon" type="image/png" href="assets/img/favicon.png">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/shantell-sans-cyrillic-700-normal.woff2">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/theme-murk.css">
+  <link rel="stylesheet" href="css/theme-rere.css">
+  <link rel="stylesheet" href="css/landing.css">
+  <script type="module" src="js/landing.js"></script>
+  <noscript><style>.is-loading .landing { opacity: 1; }</style></noscript>
+</head>
+<body class="landing-page">
+  <div class="landing-bg" aria-hidden="true">
+    <div class="landing-bg__night"><div class="fx-ambient" id="ambient-night"></div></div>
+    <div class="landing-bg__day"><div class="fx-ambient" id="ambient-day"></div></div>
+  </div>
+
+  <main class="landing">
+    <header class="landing__head">
+      <img class="landing__star landing__star--plus" src="assets/img/sticker-plus.webp" width="320" height="314" alt="">
+      <img class="landing__star landing__star--minus" src="assets/img/sticker-minus.webp" width="320" height="312" alt="">
+      <h1>Good Kitty Points</h1>
+      <p class="landing__ask">Кто ты, котик?</p>
+    </header>
+
+    <nav class="doors" aria-label="Выбор странички">
+      <a class="door door--murk theme-murk" href="murk/" data-user="murk">
+        <span class="door__art"><img src="assets/img/arisu-hero.webp" width="736" height="1308" alt="Арис из Blue Archive" decoding="async"></span>
+        <span class="door__body">
+          <span class="door__who">Арис</span>
+          <span class="door__nick">murk</span>
+          <span class="btn btn--sm door__go">Это я!</span>
+        </span>
+      </a>
+      <a class="door door--rere theme-rere" href="rere/" data-user="rere">
+        <span class="door__art"><img src="assets/img/ibuki-hero.webp" width="900" height="1044" alt="Ибуки из Blue Archive" decoding="async"></span>
+        <span class="door__body">
+          <span class="door__who">Ибуки</span>
+          <span class="door__nick">rere</span>
+          <span class="btn btn--sm door__go">Это я!</span>
+        </span>
+      </a>
+    </nav>
+
+    <footer class="landing__foot">
+      <span>звёздочки для хороших котиков</span>
+      <a href="setup/">настройка</a>
+    </footer>
+  </main>
+  <div class="fx-layer" id="fx" aria-hidden="true"></div>
+</body>
+</html>

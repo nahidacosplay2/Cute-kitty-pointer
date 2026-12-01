@@ -1,0 +1,254 @@
+/* ==========================================================================
+   Тема murk — Тендо Арис: ночное небо, синие молнии, пиксельная RPG.
+   ========================================================================== */
+
+.theme-murk {
+  color-scheme: dark;
+
+  --bg: #050a24;
+  --ink: #eef6ff;
+  --ink-soft: #abc2ef;
+  --ink-faint: #7b93c8;
+  --pri: #63e6ff;
+  --pri-2: #5b8cff;
+
+  --card: linear-gradient(180deg, rgba(20, 36, 98, .78), rgba(10, 20, 66, .78));
+  --card-border: rgba(126, 200, 255, .28);
+  --card-shadow: 0 24px 60px rgba(0, 4, 30, .55), inset 0 1px 0 rgba(190, 235, 255, .14);
+  --radius: 22px;
+
+  --input-bg: rgba(3, 9, 38, .7);
+  --input-border: rgba(126, 200, 255, .38);
+  --focus-ring: rgba(99, 230, 255, .24);
+
+  --btn-bg: linear-gradient(180deg, #c4f8ff 0%, #62d6ff 50%, #3d9bff 100%);
+  --btn-ink: #04214a;
+  --btn-edge: #1c5fc9;
+  --btn-shadow: rgba(40, 140, 255, .45);
+  --btn-radius: 16px;
+
+  --chip-bg: rgba(120, 180, 255, .13);
+  --overlay: rgba(2, 6, 28, .74);
+  --sheet-bg: linear-gradient(180deg, #17297a, #0b1648);
+  --font-display: var(--font-pixel);
+  /* пиксельный шрифт очень широкий и «высокий» — уменьшаем его и даём строкам воздух */
+  --ds: .6;
+  --display-lh: 1.45;
+  --line-lh: 1.75;
+  --brand-lh: 1.5;
+
+  --score-ink: #9df4ff;
+  --score-shadow: 0 0 24px rgba(99, 230, 255, .6), 0 3px 0 #1c5fc9;
+  --sticker-shadow: rgba(40, 150, 255, .5);
+  --sleep-brightness: .75;
+  --ring-track: rgba(126, 200, 255, .18);
+  --meter-bg: rgba(3, 9, 38, .8);
+  --rank-bg: linear-gradient(180deg, #63e6ff, #4f9dff);
+  --rank-ink: #04214a;
+  --delta-plus: #8fd6ff;
+  --delta-minus: #ffc533;
+  --line: rgba(126, 200, 255, .2);
+  --ghost-line: rgba(126, 200, 255, .35);
+  --banner-bg: rgba(255, 190, 40, .12);
+}
+
+/* ---------- фон ---------- */
+.theme-murk .scene {
+  background:
+    radial-gradient(1100px 700px at 88% -12%, rgba(42, 112, 255, .6), transparent 62%),
+    radial-gradient(800px 600px at -12% 28%, rgba(20, 200, 255, .22), transparent 62%),
+    radial-gradient(1000px 700px at 50% 118%, rgba(96, 64, 255, .38), transparent 62%),
+    linear-gradient(180deg, #050a24 0%, #08113c 50%, #050a24 100%);
+}
+/* пиксельная сетка, как в старой игре */
+.theme-murk .scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(126, 200, 255, .07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(126, 200, 255, .07) 1px, transparent 1px);
+  background-size: 30px 30px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 30%, #000 10%, transparent 78%);
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 30%, #000 10%, transparent 78%);
+}
+/* падающая звезда */
+.theme-murk .scene::after {
+  content: '';
+  position: absolute;
+  top: 8%;
+  left: 62%;
+  width: 150px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #fff, rgba(99, 230, 255, .6) 30%, transparent);
+  transform: rotate(-32deg) translateX(0);
+  opacity: 0;
+  animation: shooting 9s ease-in 2s infinite;
+}
+@keyframes shooting {
+  0% { opacity: 0; transform: rotate(-32deg) translateX(0); }
+  3% { opacity: 1; }
+  10% { opacity: 0; transform: rotate(-32deg) translateX(-460px); }
+  100% { opacity: 0; transform: rotate(-32deg) translateX(-460px); }
+}
+
+/* ---------- карточки: «окно» из игры с уголками, как прямоугольный нимб Арис ---------- */
+.theme-murk .card {
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+}
+.theme-murk .card::before,
+.theme-murk .card::after {
+  content: '';
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--pri);
+  filter: drop-shadow(0 0 7px rgba(99, 230, 255, .8));
+  pointer-events: none;
+}
+.theme-murk .card::before {
+  top: -2px;
+  left: -2px;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: var(--radius);
+}
+.theme-murk .card::after {
+  right: -2px;
+  bottom: -2px;
+  border-left: 0;
+  border-top: 0;
+  border-bottom-right-radius: var(--radius);
+}
+
+.theme-murk .eyebrow { color: #8fd0ff; }
+
+/* ---------- герой: «экран» с артом и диалоговое окно ---------- */
+.theme-murk .hero__art {
+  aspect-ratio: 4 / 3;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 2px solid rgba(126, 200, 255, .45);
+  box-shadow:
+    0 0 0 5px rgba(99, 230, 255, .08),
+    0 0 44px rgba(60, 150, 255, .55),
+    0 30px 60px rgba(0, 4, 30, .6);
+  background: #0a1a5c;
+}
+.theme-murk .hero__art img {
+  object-position: 50% 0;
+  transform-origin: 60% 22%;
+  animation: art-breathe 14s ease-in-out infinite alternate;
+}
+@keyframes art-breathe {
+  from { transform: scale(1); }
+  to { transform: scale(1.09); }
+}
+/* строки развёртки + вспышка молнии */
+.theme-murk .hero__art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: repeating-linear-gradient(180deg, rgba(0, 10, 50, 0) 0 3px, rgba(0, 10, 50, .1) 3px 4px);
+  pointer-events: none;
+}
+.theme-murk .hero__art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(180deg, transparent 55%, rgba(5, 10, 36, .85) 100%),
+    radial-gradient(circle at 70% 20%, rgba(190, 240, 255, .9), transparent 55%);
+  background-blend-mode: normal;
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(#000, #000);
+  mask-image: linear-gradient(#000, #000);
+  animation: lightning 7s linear infinite;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+@keyframes lightning {
+  0%, 91%, 100% { opacity: 0; }
+  92% { opacity: .75; }
+  93% { opacity: .1; }
+  94.5% { opacity: .55; }
+  97% { opacity: 0; }
+}
+.theme-murk .hero__bubble {
+  margin: -34px 12px 0;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(9, 20, 74, .94), rgba(5, 12, 48, .94));
+  border: 2px solid #9fdcff;
+  outline: 2px solid rgba(5, 12, 48, .9);
+  outline-offset: -6px;
+  box-shadow: 0 0 0 2px #0a1648, 0 16px 34px rgba(0, 4, 30, .6), 0 0 26px rgba(60, 150, 255, .35);
+  padding: 20px 20px 18px;
+}
+.theme-murk .hero__bubble::before {
+  content: attr(data-speaker);
+  position: absolute;
+  top: -15px;
+  left: 16px;
+  padding: 3px 12px 4px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #8ff3ff, #4f9dff);
+  color: #04214a;
+  font-family: var(--font-pixel);
+  font-size: .68rem;
+  line-height: 1.5;
+  box-shadow: 0 3px 0 #1c5fc9;
+}
+/* мигающий треугольничек «дальше», как в диалогах старых RPG */
+.theme-murk .hero__bubble::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  border: 6px solid transparent;
+  border-top: 8px solid var(--pri);
+  border-bottom: 0;
+  animation: nudge 1s ease-in-out infinite;
+}
+@keyframes nudge { 50% { transform: translateY(4px); } }
+
+/* ---------- очки и уровень ---------- */
+.theme-murk .meter {
+  height: 16px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px rgba(126, 200, 255, .4);
+}
+.theme-murk .meter span {
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 10px, rgba(3, 9, 38, .55) 10px 12px),
+    linear-gradient(180deg, #b9f8ff, #4fc3ff 55%, #3b8cff);
+  box-shadow: 0 0 14px rgba(99, 230, 255, .7);
+}
+.theme-murk .rank { border-radius: 8px; box-shadow: 0 3px 0 #1c5fc9; }
+.theme-murk .rank__badge { font-family: var(--font-pixel); font-size: .62rem; }
+.theme-murk .sticker-btn__label { border-radius: 10px; font-family: var(--font-pixel); font-size: .62rem; }
+.theme-murk .sticker-btn--plus:hover .sticker-btn__label { background: #c9e5fb; color: #0f3d66; }
+.theme-murk .sticker-btn--minus:hover .sticker-btn__label { background: #fbb600; color: #4a2a00; }
+.theme-murk .cooldown { border-radius: 14px; }
+.theme-murk .event__icon { filter: drop-shadow(0 0 8px rgba(60, 150, 255, .5)); }
+.theme-murk .who { border-radius: 14px; }
+.theme-murk .icon-btn { border-radius: 14px; }
+.theme-murk .chip { border-radius: 10px; }
+.theme-murk .input { border-radius: 14px; }
+.theme-murk .brand { text-shadow: 0 0 18px rgba(99, 230, 255, .6); }
+.theme-murk .sheet__card { border-color: #9fdcff; box-shadow: 0 0 0 2px #0a1648, 0 30px 80px rgba(0, 0, 0, .6), 0 0 40px rgba(60, 150, 255, .4); border-radius: 22px; }
+.theme-murk .login__card .avatar { --halo: #b9fff0; }
+
+/* планшет и телефон на боку: арт пониже, чтобы наклейки были видны без прокрутки */
+@media (min-width: 600px) and (max-width: 959.98px) {
+  .theme-murk .hero__art { aspect-ratio: 16 / 9; width: 100%; max-height: max(42vh, 190px); }
+  .theme-murk .hero__art img { object-position: 50% 21%; }
+}
+@media (min-width: 960px) {
+  .theme-murk .hero__art { aspect-ratio: 4 / 5; max-height: calc(100vh - 250px); width: 100%; }
+  .theme-murk .hero__bubble { margin: -44px 22px 0; padding: 22px 24px 22px; }
+}

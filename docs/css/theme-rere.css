@@ -1,0 +1,180 @@
+/* ==========================================================================
+   Тема rere — Танга Ибуки: солнечно-жёлтая, наклейки, рожки и звёздочки.
+   ========================================================================== */
+
+.theme-rere {
+  color-scheme: light;
+
+  --line-ink: #3b2412;
+
+  --bg: #fff3c9;
+  --ink: #3b2412;
+  --ink-soft: #86603a;
+  --ink-faint: #b08a5c;
+  --pri: #ff8a00;
+  --pri-2: #ff5a5f;
+
+  --card: #fffdf6;
+  --card-border: var(--line-ink);
+  --card-border-width: 3px;
+  --card-shadow: 0 7px 0 var(--line-ink), 0 24px 40px rgba(180, 110, 0, .22);
+  --radius: 30px;
+
+  --input-bg: #fff;
+  --input-border: var(--line-ink);
+  --focus-ring: rgba(255, 170, 20, .38);
+
+  --btn-bg: linear-gradient(180deg, #fff0a0 0%, #ffd23a 50%, #ffb216 100%);
+  --btn-ink: var(--line-ink);
+  --btn-edge: var(--line-ink);
+  --btn-line: 3px;
+  --btn-shadow: rgba(190, 110, 0, .28);
+  --btn-radius: 999px;
+
+  --chip-bg: #fff1bf;
+  --overlay: rgba(80, 45, 0, .5);
+  --sheet-bg: #fffdf6;
+  --font-display: var(--font-cute);
+
+  --score-ink: #ffb300;
+  --score-shadow:
+    2.5px 0 0 var(--line-ink), -2.5px 0 0 var(--line-ink), 0 2.5px 0 var(--line-ink), 0 -2.5px 0 var(--line-ink),
+    1.8px 1.8px 0 var(--line-ink), -1.8px 1.8px 0 var(--line-ink), 1.8px -1.8px 0 var(--line-ink),
+    -1.8px -1.8px 0 var(--line-ink), 0 6px 0 var(--line-ink);
+  --sticker-shadow: rgba(150, 90, 0, .32);
+  --sleep-brightness: 1.05;
+  --ring-track: rgba(59, 36, 18, .14);
+  --meter-bg: #fff;
+  --rank-bg: #ffd23a;
+  --rank-ink: var(--line-ink);
+  --delta-plus: #2f8fe0;
+  --delta-minus: #f08c00;
+  --line: rgba(59, 36, 18, .22);
+  --ghost-line: var(--line-ink);
+  --banner-bg: #fff;
+  --banner-line: var(--line-ink);
+}
+
+/* ---------- фон: солнышко в горошек ---------- */
+.theme-rere .scene {
+  background:
+    radial-gradient(900px 620px at 104% -6%, #ffdf6b 0%, rgba(255, 223, 107, 0) 62%),
+    radial-gradient(760px 560px at -8% 104%, #ffd0a3 0%, rgba(255, 208, 163, 0) 62%),
+    linear-gradient(180deg, #fff6d6, #ffefba);
+}
+.theme-rere .scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 164, 20, .26) 3px, transparent 3.5px);
+  background-size: 28px 28px;
+  -webkit-mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, .35));
+  mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, .35));
+}
+
+/* ---------- мелочи в стиле «наклейка» ---------- */
+.theme-rere .eyebrow { color: var(--ink-soft); }
+.theme-rere .brand { font-size: 1.2rem; }
+.theme-rere .icon-btn,
+.theme-rere .who,
+.theme-rere .chip,
+.theme-rere .cooldown,
+.theme-rere .sticker-btn__label {
+  box-shadow: inset 0 0 0 2.5px var(--line-ink);
+}
+.theme-rere .icon-btn,
+.theme-rere .who { background: #fffdf6; box-shadow: inset 0 0 0 2.5px var(--line-ink), 0 4px 0 var(--line-ink); }
+.theme-rere .icon-btn:hover { color: var(--pri-2); }
+.theme-rere .input { border-width: 3px; }
+.theme-rere .check__box { border-width: 2.5px; }
+.theme-rere .check input:checked + .check__box { border-color: var(--line-ink); }
+.theme-rere .btn--ghost { --btn-bg: #fff; }
+.theme-rere .sticker-btn--plus:hover .sticker-btn__label { background: #c9e5fb; }
+.theme-rere .sticker-btn--minus:hover .sticker-btn__label { background: #ffc93a; }
+.theme-rere .login__title .nick,
+.theme-rere .confirm__title b,
+.theme-rere .cooldown__time,
+.theme-rere .hero__hello { color: #f07800; }
+.theme-rere .sheet__card { border-width: 3px; box-shadow: 0 8px 0 var(--line-ink), 0 30px 70px rgba(80, 45, 0, .4); }
+.theme-rere .toast { border-width: 2.5px; }
+
+/* ---------- герой: Ибуки на солнышке и облачко с репликой ---------- */
+.theme-rere .hero { display: grid; justify-items: center; }
+.theme-rere .hero__art {
+  width: min(66%, 270px);
+  aspect-ratio: 900 / 1044;
+  margin-top: 2px;
+}
+/* вращающиеся лучи */
+.theme-rere .hero__art::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 128%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, #ffd23a 0 12deg, #ffe680 12deg 24deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0 52%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 0 52%, transparent 70%);
+  transform: translate(-50%, -50%);
+  animation: rays 40s linear infinite;
+}
+@keyframes rays { to { transform: translate(-50%, -50%) rotate(360deg); } }
+.theme-rere .hero__art img {
+  position: relative;
+  object-fit: contain;
+  filter: drop-shadow(0 12px 0 rgba(59, 36, 18, .16));
+  transform-origin: 50% 100%;
+  animation: ibuki-sway 5s ease-in-out infinite;
+}
+@keyframes ibuki-sway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(2deg) translateY(-1.5%); }
+}
+.theme-rere .hero__bubble {
+  width: 100%;
+  margin-top: -30px;
+  border-radius: 28px;
+  background: #fffdf6;
+  border: 3px solid var(--line-ink);
+  box-shadow: 0 7px 0 var(--line-ink), 0 22px 36px rgba(180, 110, 0, .2);
+  padding: 16px 20px 16px;
+  text-align: center;
+}
+.theme-rere .hero__line { display: flex; align-items: center; justify-content: center; }
+/* хвостик облачка */
+.theme-rere .hero__bubble::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  background: #fffdf6;
+  border-left: 3px solid var(--line-ink);
+  border-top: 3px solid var(--line-ink);
+  border-top-left-radius: 6px;
+  transform: rotate(45deg);
+}
+
+/* ---------- очки ---------- */
+.theme-rere .score__num,
+.theme-rere .mine__num { letter-spacing: .02em; padding: 4px 4px 8px; }
+.theme-rere .meter { height: 18px; box-shadow: inset 0 0 0 2.5px var(--line-ink); }
+.theme-rere .meter span {
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .45) 0 8px, transparent 8px 16px),
+    linear-gradient(180deg, #ffd84a, #ffa914);
+  box-shadow: inset 0 0 0 2.5px var(--line-ink);
+}
+.theme-rere .rank { box-shadow: inset 0 0 0 2.5px var(--line-ink), 0 3px 0 var(--line-ink); }
+.theme-rere .event__delta { text-shadow: 0 2px 0 rgba(59, 36, 18, .18); }
+.theme-rere .banner { border-style: dashed; border-width: 3px; }
+.theme-rere .foot .heart { color: var(--pri-2); }
+
+@media (min-width: 960px) {
+  .theme-rere .hero__art { width: min(86%, 430px); margin-top: 14px; }
+  .theme-rere .hero__bubble { margin-top: -38px; padding: 20px 26px 24px; }
+}
