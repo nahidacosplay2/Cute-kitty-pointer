@@ -191,6 +191,15 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         syncGallery(state);
         gallery.open();
       },
+      // тап по облачку с репликой — герой говорит что-нибудь другое
+      nextLine: () => {
+        sound.play('tap');
+        // явный тап важнее «удержания»: показываем новую реплику сразу
+        state.lineHoldUntil = 0;
+        say(state, voice.chat(slotOf()) || T.lineAllMuted);
+        const at = centre(view.el.bubble);
+        burst(fxEl, at.x, at.y, { count: 8, colors: profile.sparkle, power: 0.35 });
+      },
       lines: () => {
         sound.play('tap');
         state.fresh.lines = 0;
