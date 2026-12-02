@@ -561,11 +561,17 @@ test('демо-режим: две вкладки одного браузера �
   assert.ok(!storage.getItem('gkp.demo.ledger.murk').includes('демо'), 'и в демо данные зашифрованы');
 });
 
-test('в репозитории лежит заготовка vault.json: «хранилище не подключено»', async () => {
+test('docs/vault.json в репозитории — заготовка «не подключено» или сведения о настоящем хранилище', async () => {
   const { readFile } = await import('node:fs/promises');
   const file = JSON.parse(await readFile(new URL('../docs/vault.json', import.meta.url), 'utf8'));
-  assert.deepEqual(file, UNCONFIGURED, 'настоящий файл создаёт сборка сайта, в git — только заготовка');
-  assert.equal(parseVaultFile(file), null);
+  // Заготовку после настройки сам заменяет сценарий GitHub Actions (tools/remember-vault.sh).
+  // Мусора в файле быть не должно: сайт читает его первым делом.
+  const vault = parseVaultFile(file);
+  if (vault) {
+    assert.deepEqual(file, { v: 1, configured: true, issue: vault.issue, token: vault.token }, 'в файле ничего лишнего');
+  } else {
+    assert.deepEqual(file, UNCONFIGURED);
+  }
 });
 
 test('часы сверяются с сервером', async () => {
