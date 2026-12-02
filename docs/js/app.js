@@ -13,15 +13,16 @@ import { cryptoAvailable } from './core/crypto.js';
 import { ApiError, readVault } from './core/github.js';
 import { WrongPasswordError, deriveAppKeys, loadVerifyKeys } from './core/keys.js';
 import { CooldownError, USERS } from './core/ledger.js';
-import { PIC_LIMIT } from './core/profile.js';
+import { LINE_LIMIT, PIC_LIMIT } from './core/profile.js';
 import { candidatesFor, pickHero, slotOf } from './heroes.js';
-import { MAX_PIC_BYTES, People, PicTooBigError, TooManyPicsError } from './people.js';
+import { BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooManyLinesError, TooManyPicsError } from './people.js';
 import { Presence } from './presence.js';
 import { clearSession, isRemembered, loadSession, saveSession } from './session.js';
-import { T, formatCountdown, formatWait, voice as makeVoice } from './text.js';
+import { T, builtinLines, formatCountdown, formatWait, rankOf, voice as makeVoice } from './text.js';
 import { $, clear, h, replay } from './ui/dom.js';
 import { ambient, burst, buzz, centre, clickSparkles, crumble, floatText, fly, sound } from './ui/fx.js';
 import { gallerySheet } from './ui/gallery.js';
+import { linesSheet } from './ui/lines.js';
 import { settingsSheet } from './ui/settings.js';
 import { toast } from './ui/toast.js';
 import { bootView, confirmDialog, loginView, mainView, nameOf, setFace, setNames } from './ui/views.js';
@@ -30,7 +31,12 @@ const me = document.body.dataset.user;
 const profile = PROFILES[me];
 const partner = profile.to;
 // имена берём каждый раз свежие: их можно поменять в настройках
-const voice = makeVoice(me, () => ({ me: nameOf(me), partner: nameOf(partner) }));
+// speechLines — свои и подаренные напарником реплики (из зашифрованных профилей), подставляются в голос
+let speechLines = null;
+const voice = makeVoice(me, () => ({ me: nameOf(me), partner: nameOf(partner) }), () => speechLines);
+
+/** Напарника не было дольше этого — говорим, что скучаем (один раз за сессию). */
+const MISS_MS = 12 * 60 * 60_000;
 
 const appEl = $('#app');
 const toastsEl = $('#toasts');
@@ -137,11 +143,16 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     heroPics: builtinHeroes,
     heroEntries: new Map(), // свои картинки для диалога: отпечаток → { src, … }
     heroShown: false,
+    lines: null,         // лист «Реплики»
+    fresh: { pics: 0, lines: 0 }, // сколько подарков ещё не посмотрели (огоньки на кнопках)
+    rankLevel: null,     // прежнее звание — чтобы радоваться только новой ступеньке
+    missSaid: false,     // уже сказали «я скучаю»?
   };
 
   const confirm = confirmDialog({ partner });
   const settings = settingsSheet({ me, on: settingsHandlers(state), picBytes: MAX_PIC_BYTES - 4000, minPassword: MIN_PASSWORD });
-  const gallery = gallerySheet({ me, on: galleryHandlers(state), picBytes: MAX_PIC_BYTES - 4000 });
+  const gallery = gallerySheet({ on: galleryHandlers(state), picBytes: MAX_PIC_BYTES - 4000 });
+  const lines = linesSheet({ on: linesHandlers(state) });
   const view = mainView({
     me,
     speaker: voice.speaker,
@@ -163,8 +174,17 @@ async function enter({ vk, signKey, userKey }, { greet }) {
       },
       gallery: () => {
         sound.play('tap');
+        state.fresh.pics = 0; // посмотрели — огонёк гаснет
+        view.setFresh(state.fresh);
         syncGallery(state);
         gallery.open();
+      },
+      lines: () => {
+        sound.play('tap');
+        state.fresh.lines = 0;
+        view.setFresh(state.fresh);
+        syncLines(state);
+        lines.open();
       },
       toggleSound: () => {
         sound.set(!sound.enabled);
@@ -177,12 +197,13 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   state.view = view;
   state.settings = settings;
   state.gallery = gallery;
+  state.lines = lines;
   view.setSoundIcon(sound.enabled);
   view.setSync('wait');
   view.setCooldown(0, CONFIG.cooldownMs);
   updateHero(state);
   show(view.root);
-  appEl.append(confirm.dialog, settings.dialog, gallery.dialog);
+  appEl.append(confirm.dialog, settings.dialog, gallery.dialog, lines.dialog);
   // после входа — приветствие, а если котика узнали сами — реплика про нынешнее время суток
   say(state, voice.say(greet ? 'welcome' : slotOf()), 6000);
   // милое уведомление при открытии приложения — не чаще раза в день
@@ -249,6 +270,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
 }
 
 function say(state, text, holdMs = 0) {
+  if (!text) return; // котик спрятал все реплики этого события — молчим
   state.view.say(text);
   if (holdMs) state.lineHoldUntil = Date.now() + holdMs;
 }
@@ -453,10 +475,24 @@ function showStatus(state) {
 function render(state) {
   const { book, view } = state;
   if (!book) return;
-  view.setScores({ partnerPoints: book.points(partner), myPoints: book.points(me) });
+  const mine = book.points(me);
+  view.setScores({ partnerPoints: book.points(partner), myPoints: mine });
   view.setHistory(book.history(), now());
+  celebrateRank(state, rankOf(mine));
   tickCooldown(state);
   pushAppState(state);
+}
+
+/** Звание выросло — герой радуется вслух, а приложение показывает уведомление. */
+function celebrateRank(state, rank) {
+  const before = state.rankLevel;
+  state.rankLevel = rank.level;
+  if (before === null || rank.level <= before) return; // первый рендер или ступенька та же
+  const line = voice.say('rankUp');
+  say(state, line, 9000);
+  sound.play('hello');
+  notify({ kind: 'plus', icon: rank.emoji, title: T.rankNews(rank.title), text: line || undefined, ms: 8000 });
+  appNotify('ready', line || T.rankNews(rank.title), T.rankNews(rank.title));
 }
 
 /**
@@ -515,9 +551,14 @@ function applyPeople(state) {
   }
   applyFaces(state);
   refreshHeroPics(state);
+  // свои и подаренные фразы сразу становятся частью голоса героя
+  const mine = people.profile(me);
+  speechLines = { lines: mine.lines ?? [], gifts: people.giftLinesForMe(), muted: mine.muted ?? [] };
   syncSettings(state);
   syncGallery(state);
+  syncLines(state);
   announceGifts(state);
+  announceLines(state);
   pushAppState(state); // имена могли поменяться — виджет их показывает
 }
 
@@ -568,6 +609,12 @@ function applyPresence(state) {
     // уведомление приложения долетит, даже если окно свёрнуто
     appNotify('online', voice.say('online'), T.appOnlineText);
   }
+  // напарника давно не было — скажем, что скучаем (один раз, пока страничка открыта)
+  const awayFor = info.state === 'online' || !info.at ? 0 : now() - info.at;
+  if (!state.missSaid && awayFor > MISS_MS) {
+    state.missSaid = true;
+    say(state, voice.say('miss'), 9000);
+  }
   pushAppState(state);
 }
 
@@ -615,6 +662,8 @@ function syncSettings(state) {
 function explainError(err) {
   if (err instanceof PicTooBigError) return T.imgHuge;
   if (err instanceof TooManyPicsError) return T.setPicsLimit(PIC_LIMIT);
+  if (err instanceof TooManyLinesError) return T.linesLimit(LINE_LIMIT);
+  if (err instanceof BadLineError) return T.linesEmptyText;
   if (!(err instanceof ApiError)) return T.errGeneric; // дело не в связи — не будем на неё наговаривать
   const kind = linkProblem(err);
   return kind === 'rate' ? T.errRate : kind === 'broken' ? T.brokenTitle : T.errNetwork;
@@ -847,10 +896,116 @@ function announceGifts(state) {
   }
   const fresh = gifts.filter((g) => !seen.has(g.id));
   if (!fresh.length) return;
+  state.fresh.pics += fresh.length;
+  state.view?.setFresh(state.fresh);
   notify({ kind: 'plus', icon: '🖼', title: voice.say('gotPic'), ms: 8000 });
   appNotify('gift', voice.say('gotPic'), T.galGiftNews(nameOf(partner)));
   sound.play('hello');
   if (!document.hidden) syncGallery(state);
+}
+
+// ---------- реплики героя ----------
+
+/** Встроенные реплики героя: с подставленными именами и пометкой, спрятаны ли они. */
+function builtinLineItems(muted) {
+  return builtinLines(me).map((line) => ({
+    id: line.id, kind: 'builtin', ev: line.ev, text: voice.fill(line.text), muted: muted.includes(line.id),
+  }));
+}
+
+function linesModel(state) {
+  const { people } = state;
+  const partnerName = nameOf(partner);
+  if (!people) return { items: builtinLineItems([]), partner: partnerName, canAdd: false, canSend: false, mine: 0, sent: 0 };
+  const muted = people.profile(me).muted ?? [];
+  const of = (line, kind) => ({ id: line.id, kind, ev: line.ev ?? 'idle', text: voice.fill(line.text), muted: muted.includes(line.id) });
+  return {
+    items: [
+      ...people.giftLinesForMe().map((line) => of(line, 'gift')),
+      ...people.myLines().map((line) => of(line, 'mine')),
+      ...people.sentLinesBy(me).map((line) => of(line, 'sent')),
+      ...builtinLineItems(muted),
+    ],
+    partner: partnerName,
+    canAdd: people.canAddLine(),
+    canSend: people.canSendLine(),
+    mine: people.myLines().length,
+    sent: people.sentLinesBy(me).length,
+  };
+}
+
+function syncLines(state) {
+  state.lines?.update(linesModel(state));
+}
+
+function linesHandlers(state) {
+  const problem = (text) => {
+    sound.play('nope');
+    notify({ kind: 'bad', icon: '🙀', title: text });
+  };
+  const change = async (action, done) => {
+    if (!state.people) {
+      problem(T.setOffline);
+      return false;
+    }
+    try {
+      await action(state.people);
+    } catch (err) {
+      problem(explainError(err));
+      return false;
+    }
+    if (done) {
+      sound.play('ready');
+      notify({ kind: 'ok', icon: '✨', title: typeof done === 'function' ? done() : done });
+    }
+    return true;
+  };
+
+  return {
+    problem,
+    add: (text, ev) => change((people) => people.addLine(text, ev), T.linesAdded),
+    send: (text, ev) => change((people) => people.sendLine(text, ev, partner), () => T.linesSentOk(nameOf(partner))),
+    removeMine: (id) => change((people) => people.removeLine(id), T.linesRemoved),
+    removeSent: (id) => change((people) => people.removeSentLine(id), T.linesUnsent),
+    removeGift: (id) => change((people) => people.deleteGiftLine(id), T.linesGiftDeleted),
+    toggle: (id, muted) => change((people) => people.setMuted(id, muted), muted ? T.linesMutedOn : T.linesMutedOff),
+    // «сказать сейчас»: закрываем лист, чтобы реплику было видно в окошке
+    say: (item) => {
+      state.lines?.close();
+      sound.play('tap');
+      say(state, item.text, 9000);
+      return true;
+    },
+  };
+}
+
+/** Напарник прислал фразу: рассказываем один раз на каждую. */
+function announceLines(state) {
+  const { people, scope } = state;
+  if (!people || !state.alive || !scope) return;
+  const gifts = people.giftLinesForMe();
+  const key = `gkp.lines.${scope}.${me}`;
+  let raw = null;
+  try {
+    raw = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify(gifts.map((g) => g.id)));
+  } catch { /* без памяти просто не рассказываем */ }
+  if (raw === null) return; // первое знакомство с устройством — не вываливаем всё разом
+  let seen;
+  try {
+    seen = new Set(JSON.parse(raw));
+  } catch {
+    seen = new Set();
+  }
+  const fresh = gifts.filter((g) => !seen.has(g.id));
+  if (!fresh.length) return;
+  state.fresh.lines += fresh.length;
+  state.view?.setFresh(state.fresh);
+  const line = voice.say('gotLine');
+  say(state, line, 9000);
+  notify({ kind: 'plus', icon: '💬', title: line || T.linesGiftNews(nameOf(partner)), text: `«${fresh[0].text}»`, ms: 9000 });
+  appNotify('gift', line || T.linesGiftNews(nameOf(partner)), T.linesGiftNews(nameOf(partner)));
+  sound.play('hello');
 }
 
 // ---------- новости от напарника ----------
@@ -934,6 +1089,7 @@ async function onGive(state, view, confirm, delta, button) {
     buzz(40);
     replay(button, 'is-nope');
     notify({ icon: '💤', title: T.nope(formatWait(left)) });
+    say(state, voice.say('cooling'), 5000);
     return;
   }
 

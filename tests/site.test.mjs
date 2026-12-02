@@ -9,15 +9,18 @@ import { randomBytes } from '../docs/js/core/crypto.js';
 import { GitHubAlbum, GitHubApi, GitHubStore } from '../docs/js/core/github.js';
 import { buildAuthConfig, deriveAppKeys, loadVerifyKeys, unlockUser, userKeyFromPassword } from '../docs/js/core/keys.js';
 import { PART_BYTES, joinBytes, sha256 } from '../docs/js/core/media.js';
-import { PIC_LIMIT, SENT_LIMIT, openProfile, sealProfile, validateProfile } from '../docs/js/core/profile.js';
+import {
+  LINE_EVENTS, LINE_LIMIT, PIC_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT, openProfile, sealProfile, validateProfile,
+} from '../docs/js/core/profile.js';
 import { sealPulse } from '../docs/js/core/pulse.js';
 import { connectStorage } from '../docs/js/core/storage-setup.js';
 import { LocalStore } from '../docs/js/core/store-local.js';
 import { ALBUM_TITLE } from '../docs/js/core/vault-format.js';
 import { candidatesFor, fitsSlot, pickHero, slotOf, withoutMuted } from '../docs/js/heroes.js';
-import { MAX_PIC_BYTES, People, PicTooBigError, TooManyPicsError } from '../docs/js/people.js';
+import { BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooManyLinesError, TooManyPicsError } from '../docs/js/people.js';
 import { Presence } from '../docs/js/presence.js';
 import { aimPosition } from '../docs/js/ui/aim.js';
+import { builtinLines, voice } from '../docs/js/text.js';
 import { createMockGitHub } from './mock-github.mjs';
 
 const OWNER_TOKEN = 'github_pat_OWNER';
@@ -533,4 +536,144 @@ test('профиль: sent и muted переживают шифрование и
   assert.deepEqual(opened.muted, clean.muted);
   assert.deepEqual(opened.gone, clean.gone);
   assert.equal(opened.sent.length, 2);
+});
+
+// ---------------------------------------------------------------- реплики героя
+
+test('реплики: свои и подаренные подмешиваются к встроенным, спрятанные молчат', () => {
+  const builtins = builtinLines('murk');
+  assert.ok(builtins.length > 100, `встроенных реплик много: ${builtins.length}`);
+  assert.ok(builtinLines('rere').length > 100, 'у второго героя реплик не меньше');
+  const ids = new Set(builtins.map((l) => l.id));
+  assert.equal(ids.size, builtins.length);
+  const muteRe = /^[a-z0-9-]{8,32}$/;
+  assert.ok(builtins.every((l) => muteRe.test(l.id)), 'id встроенной реплики можно спрятать');
+  // каждое событие озвучено у обоих героев
+  for (const kind of LINE_EVENTS) {
+    assert.ok(builtins.some((l) => l.ev === kind), `у murk есть реплика на «${kind}»`);
+    assert.ok(builtinLines('rere').some((l) => l.ev === kind), `у rere есть реплика на «${kind}»`);
+  }
+
+  const names = { me: 'Арис', partner: 'Ибуки' };
+  const idleBuiltins = builtins.filter((l) => l.ev === 'idle').length;
+  const plain = voice('murk', names);
+  assert.equal(plain.all('idle').length, idleBuiltins);
+  assert.ok(plain.all('idle').every((l) => !l.text.includes('{partner}')), 'имена подставлены');
+
+  const mixed = voice('murk', names, {
+    lines: [{ id: 'own111own111', text: 'Своя про {partner}', ev: 'idle' }],
+    gifts: [{ id: 'gift222gift2', text: 'Подарок от напарника', ev: 'idle' }, { id: 'gift333gift3', text: 'Не в то событие', ev: 'night' }],
+    muted: [],
+  });
+  assert.equal(mixed.all('idle').length, idleBuiltins + 2);
+  assert.ok(mixed.all('idle').some((l) => l.text === 'Своя про Ибуки'));
+  assert.equal(mixed.all('night').length, builtins.filter((l) => l.ev === 'night').length + 1);
+
+  // спрятали все встроенные «болтовня» — остались только свои и подаренные
+  const hushed = voice('murk', names, {
+    lines: [{ id: 'own111own111', text: 'Своя', ev: 'idle' }],
+    gifts: [],
+    muted: builtins.filter((l) => l.ev === 'idle').map((l) => l.id),
+  });
+  assert.deepEqual(hushed.all('idle').map((l) => l.text), ['Своя']);
+
+  // спрятали вообще всё — герой молчит, а не показывает пустое облачко
+  const silent = voice('murk', names, { lines: [], gifts: [], muted: builtins.filter((l) => l.ev === 'ready').map((l) => l.id) });
+  assert.equal(silent.say('ready'), '');
+  assert.equal(silent.chat('morning') !== undefined, true);
+});
+
+test('реплики: список событий в профиле и в голосах совпадает', async () => {
+  const { LINE_KINDS } = await import('../docs/js/text.js');
+  assert.deepEqual(LINE_EVENTS, LINE_KINDS);
+});
+
+test('реплики: добавить, спрятать, подарить напарнику и стереть', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  const b = device(w, 'rere');
+
+  const mine = await a.people.addLine('Привет, {partner}!', 'idle');
+  assert.equal(mine.text, 'Привет, {partner}!');
+  assert.equal(mine.ev, undefined, '«болтовня» — событие по умолчанию, его не пишем');
+  await a.people.addLine('Ура, звёздочка!', 'gotPlus');
+  await a.refresh();
+  assert.equal(a.people.myLines().length, 2);
+
+  // прячем свою реплику: в списке она есть, в голосе — нет
+  await a.people.setMuted(mine.id, true);
+  await a.refresh();
+  assert.ok(a.people.isMuted(mine.id));
+
+  // подарок-фраза напарнику
+  const gift = await a.people.sendLine('Ибуки, ты лучшая!', 'welcome', 'rere');
+  await a.refresh();
+  await b.refresh();
+  assert.deepEqual(b.people.giftLinesForMe().map((l) => l.id), [gift.id]);
+  assert.equal(b.people.giftLinesForMe()[0].to, 'rere');
+  assert.equal(a.people.sentLinesBy('murk').length, 1);
+
+  // получатель стирает фразу — у отправителя она тоже пропадает и освобождает место
+  await b.people.deleteGiftLine(gift.id);
+  await b.refresh();
+  await a.refresh();
+  assert.equal(b.people.giftLinesForMe().length, 0);
+  assert.equal(a.people.sentLinesBy('murk').length, 0);
+  assert.equal(a.people.profile('murk').sentLines.length, 0, 'отправитель сам убрал описание');
+  assert.equal(a.people.canSendLine(), true);
+
+  // удалить свою реплику
+  await a.people.removeLine(mine.id);
+  await a.refresh();
+  assert.deepEqual(a.people.myLines().map((l) => l.text), ['Ура, звёздочка!']);
+});
+
+test('реплики: ограничения по количеству и пустой текст', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  await assert.rejects(a.people.addLine('   ', 'idle'), BadLineError);
+  await assert.rejects(a.people.sendLine('', 'idle', 'rere'), BadLineError);
+  for (let i = 0; i < LINE_LIMIT; i += 1) await a.people.addLine(`Фраза ${i}`, 'idle');
+  await assert.rejects(a.people.addLine('Ещё одна', 'idle'), TooManyLinesError);
+  await a.refresh();
+  assert.equal(a.people.myLines().length, LINE_LIMIT);
+
+  for (let i = 0; i < SENT_LINE_LIMIT; i += 1) await a.people.sendLine(`Подарок ${i}`, 'idle', 'rere');
+  await assert.rejects(a.people.sendLine('Ещё', 'idle', 'rere'), TooManyLinesError);
+  await a.refresh();
+  assert.equal(a.people.sentLinesBy('murk').length, SENT_LINE_LIMIT);
+
+  // слишком длинную фразу укорачиваем, а не отбрасываем
+  const long = await a.people.addLine('мяу'.repeat(200), 'idle').catch(() => null);
+  assert.equal(long, null, 'места уже нет');
+});
+
+test('профиль: lines и sentLines переживают шифрование и чистятся от мусора', async () => {
+  const raw = {
+    v: 1, by: 'rere', seq: 7, name: 'Ибуки', avatar: null, builtins: true, pics: [], sent: [], muted: [], gone: [],
+    lines: [
+      { id: 'own111own111', text: '  Привет,   {partner}!  ', ev: 'idle' },
+      { id: 'own111own111', text: 'дубль', ev: 'idle' },
+      { id: 'own222own222', text: '', ev: 'idle' },
+      { id: 'ПЛОХОЙ-ID', text: 'не пройдёт', ev: 'idle' },
+      { id: 'own333own333', text: 'Ночная', ev: 'night' },
+      { id: 'own444own444', text: 'Неизвестное событие', ev: 'whatever' },
+    ],
+    sentLines: [
+      { id: 'sen111sen111', text: 'Арису!', ev: 'welcome', to: 'murk' },
+      { id: 'sen222sen222', text: 'Себе', ev: 'welcome', to: 'rere' },
+    ],
+  };
+  const clean = validateProfile(raw, 'rere');
+  assert.deepEqual(clean.lines.map((l) => l.id), ['own111own111', 'own333own333', 'own444own444']);
+  assert.equal(clean.lines[0].text, 'Привет, {partner}!');
+  assert.equal(clean.lines[0].ev, undefined, '«болтовня» не записывается');
+  assert.equal(clean.lines[1].ev, 'night');
+  assert.equal(clean.lines[2].ev, undefined, 'неизвестное событие отброшено');
+  assert.deepEqual(clean.sentLines.map((l) => l.to), ['murk']);
+
+  const blob = await sealProfile(keys.dataKey, users.rere.signKey, clean);
+  const opened = await openProfile(keys.dataKey, verifyKeys.rere, 'rere', blob);
+  assert.deepEqual(opened.lines, clean.lines);
+  assert.deepEqual(opened.sentLines, clean.sentLines);
 });

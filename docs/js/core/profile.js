@@ -10,18 +10,26 @@ import { openSigned, sealSigned } from './sealed.js';
 export const NAME_LIMIT = 20;       // длина имени
 export const PIC_LIMIT = 8;         // сколько своих картинок для диалога можно добавить
 export const SENT_LIMIT = 8;        // сколько картинок можно отправить напарнику
-export const MUTE_LIMIT = 64;       // сколько картинок можно убрать из разговора
+export const MUTE_LIMIT = 128;      // сколько картинок и реплик можно убрать из разговора
+export const LINE_LIMIT = 24;       // сколько своих реплик можно написать
+export const SENT_LINE_LIMIT = 8;   // сколько реплик можно отправить напарнику
+export const LINE_CHARS = 140;      // длина одной реплики
 export const GONE_LIMIT = 64;       // сколько подарков можно удалить у себя
 export const PIC_PARTS_LIMIT = 4;   // из скольких кусочков может состоять одна картинка
 /** Когда показывать картинку. Границы времени суток — в js/heroes.js. */
 export const SLOTS = ['any', 'morning', 'day', 'evening', 'night'];
+/** Когда герой может сказать реплику. Совпадает со списком голосов в js/text.js (есть тест). */
+export const LINE_EVENTS = [
+  'idle', 'morning', 'day', 'evening', 'night', 'welcome', 'gavePlus', 'gaveMinus', 'gotPlus', 'gotMinus',
+  'gotPic', 'gotLine', 'ready', 'online', 'cooling', 'rankUp', 'miss',
+];
 
 const PIC_TYPES = ['image/webp', 'image/jpeg', 'image/png'];
 const ID_RE = /^[a-z0-9]{8,32}$/;
 const REF_RE = /^[A-Za-z0-9:._-]{1,80}$/;
 
 export function emptyProfile(by) {
-  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], muted: [], gone: [], builtins: true };
+  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], lines: [], sentLines: [], muted: [], gone: [], builtins: true };
 }
 
 /** Имя: без управляющих символов и лишних пробелов, не длиннее NAME_LIMIT. Пустая строка — «как раньше». */
@@ -39,6 +47,34 @@ export function cleanSent(item, users) {
   const pic = cleanPic(item);
   if (!pic || !users?.includes(item?.to) || item.to === item.by) return null;
   return { ...pic, to: item.to };
+}
+
+/** Текст реплики: без управляющих символов, не длиннее LINE_CHARS. Пустой → null. */
+export function cleanLineText(text) {
+  const clean = String(text ?? '')
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const chars = Array.from(clean).slice(0, LINE_CHARS).join('').trim();
+  return chars || null;
+}
+
+/** Описание своей реплики: { id, text, ev? } → объект | null */
+export function cleanLine(item) {
+  if (!item || typeof item.id !== 'string' || !ID_RE.test(item.id)) return null;
+  const text = cleanLineText(item.text);
+  if (!text) return null;
+  const out = { id: item.id, text };
+  if (LINE_EVENTS.includes(item.ev) && item.ev !== 'idle') out.ev = item.ev;
+  return out;
+}
+
+/** Реплика, отправленная напарнику: своя + кому. → объект | null */
+export function cleanSentLine(item, users) {
+  const line = cleanLine(item);
+  if (!line || !users?.includes(item?.to) || item.to === item.by) return null;
+  return { ...line, to: item.to };
 }
 
 // В «убрано из разговора» попадают и id картинок (bbbb1234…), и id встроенных (arisu-day…).
@@ -84,6 +120,21 @@ export function validateProfile(raw, user) {
     seen.add(pic.id);
     sent.push(pic);
   }
+  // реплики героя: свои фразы и отправленные напарнику (всё это — просто текст в профиле)
+  const lines = [];
+  for (const item of Array.isArray(raw.lines) ? raw.lines : []) {
+    const line = cleanLine(item);
+    if (!line || seen.has(line.id) || lines.length >= LINE_LIMIT) continue;
+    seen.add(line.id);
+    lines.push(line);
+  }
+  const sentLines = [];
+  for (const item of Array.isArray(raw.sentLines) ? raw.sentLines : []) {
+    const line = cleanSentLine({ ...item, by: user }, USERS_OF(user));
+    if (!line || seen.has(line.id) || sentLines.length >= SENT_LINE_LIMIT) continue;
+    seen.add(line.id);
+    sentLines.push(line);
+  }
   // «убрано из разговора»: свои, встроенные и подаренные картинки можно выключить, не удаляя
   const muted = [];
   for (const id of Array.isArray(raw.muted) ? raw.muted : []) {
@@ -103,6 +154,8 @@ export function validateProfile(raw, user) {
     avatar: cleanPic(raw.avatar),
     pics,
     sent,
+    lines,
+    sentLines,
     muted,
     gone,
     builtins: raw.builtins !== false,

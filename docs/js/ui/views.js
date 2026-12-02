@@ -285,7 +285,7 @@ const HISTORY_SHORT = 6;
 /**
  * @param me        кто вошёл
  * @param speaker   имя персонажа, который «говорит» в облачке
- * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, settings(), gallery(), nextHero() }
+ * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, settings(), gallery(), lines(), nextHero() }
  */
 export function mainView({ me, speaker, typewriter, on }) {
   const profile = PROFILES[me];
@@ -308,6 +308,7 @@ export function mainView({ me, speaker, typewriter, on }) {
   soundBtn.addEventListener('click', () => setSoundIcon(on.toggleSound()));
   const logoutBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.logout, title: T.logout, onClick: on.logout }, svg(ICONS.logout));
   const galleryBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.galTitle, title: T.galTitle, onClick: on.gallery }, svg(ICONS.image));
+  const linesBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.linesTitle, title: T.linesTitle, onClick: on.lines }, svg(ICONS.paw));
 
   // «я» в шапке — это кнопка настроек: аватарка (с огоньком связи), имя и шестерёнка
   const whoBtn = h('button', { class: 'who', type: 'button', title: T.settings, 'aria-label': T.settings, onClick: on.settings },
@@ -317,7 +318,7 @@ export function mainView({ me, speaker, typewriter, on }) {
   const top = h('header', { class: 'top' },
     h('a', { class: 'brand', href: asset('?choose'), title: T.switchKitty },
       sticker('plus', { width: 46, height: 45 }), h('span', null, 'Good Kitty', h('br'), 'Points')),
-    h('div', { class: 'top__actions' }, whoBtn, galleryBtn, soundBtn, logoutBtn));
+    h('div', { class: 'top__actions' }, whoBtn, galleryBtn, linesBtn, soundBtn, logoutBtn));
 
   // --- герой: две картинки одна над другой, чтобы плавно сменять их
   const line = h('p', { class: 'hero__line' });
@@ -487,6 +488,14 @@ export function mainView({ me, speaker, typewriter, on }) {
     root,
     el: { give, plusBtn, minusBtn, partnerNum, partnerAvatar, myNum, myAvatar, cooldown },
     setSoundIcon,
+
+    /** Огоньки «там новое» на кнопках галереи и реплик. */
+    setFresh({ pics = 0, lines = 0 } = {}) {
+      galleryBtn.classList.toggle('is-new', pics > 0);
+      linesBtn.classList.toggle('is-new', lines > 0);
+      galleryBtn.setAttribute('aria-label', pics ? `${T.galTitle}: ${T.freshNew(pics)}` : T.galTitle);
+      linesBtn.setAttribute('aria-label', lines ? `${T.linesTitle}: ${T.freshNew(lines)}` : T.linesTitle);
+    },
 
     /** Реплика персонажа в облачке. */
     say(text) {
