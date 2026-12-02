@@ -88,10 +88,24 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
+        // Мост «сайт → приложение»: милые уведомления и снимок состояния для виджета.
+        // Зовётся только JavaScript'ом нашего сайта (WebView ходит лишь на siteUrl).
+        web.addJavascriptInterface(new KittyBridge(this), "KittyBridge");
 
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             web.loadUrl(siteUrl);
         }
+    }
+
+    /** Android 13+: спрашиваем разрешение на уведомления, когда сайт уже открылся. */
+    private boolean permissionAsked;
+
+    private void askNotificationPermission() {
+        if (permissionAsked || Build.VERSION.SDK_INT < 33) return;
+        permissionAsked = true;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, 77);
     }
 
     // ------------------------------------------------------------------ навигация
@@ -136,6 +150,7 @@ public class MainActivity extends Activity {
                     view.clearHistory();
                 }
                 tintSystemBars();
+                askNotificationPermission();
             }
             CookieManager.getInstance().flush();
         }

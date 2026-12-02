@@ -5,4 +5,27 @@
     <string name="offline_title">Мяу… нет связи</string>
     <string name="offline_text">Котик не смог открыть сайт. Проверь интернет — как только связь вернётся, всё откроется само.</string>
     <string name="offline_retry">Попробовать ещё раз</string>
+
+    <!-- уведомления -->
+    <string name="notify_channel">События котиков</string>
+    <string name="notify_channel_text">Милые уведомления: очки от напарника, «в сети» и заряд звёздочки.</string>
+
+    <!-- виджет -->
+    <string name="widget_title">Good Kitty Points</string>
+    <string name="widget_label">Котики: счёт и статус</string>
+    <string name="widget_desc">Очки обоих котиков, статус «в сети» и сколько осталось до подарка.</string>
+    <string name="widget_status_desc">Статус напарника: в сети или нет</string>
+    <string name="widget_names_empty">открой приложение</string>
+    <string name="widget_partner">напарник</string>
+    <string name="widget_empty">Открой приложение — и виджет оживёт :3</string>
+    <string name="widget_dots">…</string>
+    <string name="widget_online">%1$s в сети! Загляни :3</string>
+    <string name="widget_was">%1$s был(а) %2$s</string>
+    <string name="widget_quiet">%1$s пока тихо-тихо…</string>
+    <string name="widget_wait">⏳ ещё %1$s до подарка</string>
+    <string name="widget_ready">✨ можно дарить очко!</string>
+    <string name="widget_just_now">только что</string>
+    <string name="widget_min_ago">%1$d мин назад</string>
+    <string name="widget_hour_ago">%1$d ч назад</string>
+    <string name="widget_day_ago">%1$d дн назад</string>
 </resources>
