@@ -453,6 +453,8 @@ button.chip:active { transform: scale(.94); }
 /* ---------- диалог ---------- */
 .sheet {
   width: min(94vw, 440px);
+  /* fallback для браузеров без dvh (старые WebView): следующая строка перезапишет */
+  max-height: min(92vh, 760px);
   max-height: min(92dvh, 760px);
   margin: auto;
   padding: 0;
