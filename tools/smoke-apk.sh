@@ -16,6 +16,8 @@ kitty_log() { adb logcat -d -s GoodKitty:V 2>/dev/null | grep -F 'GoodKitty' | t
 FAILED=0
 
 adb install -r "$APK" >install.log 2>&1 || { bad "установка" "$(oneline < install.log)"; exit 1; }
+# разрешение на уведомления выдаём сами: иначе системный диалог закрыл бы окно приложения
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb logcat -c || true
 adb shell am start -W -n "$PKG/.MainActivity" >start.log 2>&1 || { bad "запуск" "$(oneline < start.log)"; exit 1; }
 
