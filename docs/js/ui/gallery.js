@@ -16,13 +16,12 @@ const ARM_MS = 4000;            // сколько корзинка ждёт вт
 const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
 
 /**
- * @param me        чья галерея
  * @param on        обработчики (каждый возвращает Promise<boolean>; о результате рассказывает сам):
  *                  pin(id), toggle(id, muted), removeMine(id), removeSent(id),
  *                  send(image, meta) → bool, problem(text)
  * @param picBytes  предел размера одной картинки в байтах
  */
-export function gallerySheet({ me, on, picBytes }) {
+export function gallerySheet({ on, picBytes }) {
   let model = { items: [], pinned: null, canSend: true, canAdd: true, partner: '', mode: 'demo' };
   let subview = null;
 

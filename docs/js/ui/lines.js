@@ -1,0 +1,231 @@
+// Реплики героя: что он говорит в окошке. Здесь можно написать свои фразы, спрятать любые
+// (и встроенные тоже), удалить свои и подарить фразу напарнику — его герой будет её говорить.
+// Всё это текст в зашифрованном профиле (см. core/profile.js): без секретного слова не прочитать.
+
+import { LINE_CHARS, LINE_EVENTS, LINE_LIMIT, SENT_LINE_LIMIT } from '../core/profile.js';
+import { T } from '../text.js';
+import { clear, h, svg } from './dom.js';
+import { ICONS } from './icons.js';
+
+const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
+
+/** Разделы сверху вниз: сначала самое личное. */
+const SECTIONS = ['gift', 'mine', 'sent', 'builtin'];
+/** Сколько строк показываем в разделе, пока не нажали «ещё». */
+const PAGE = { gift: 6, mine: 8, sent: 6, builtin: 12 };
+const ARM_MS = 4000;
+
+/**
+ * @param on  обработчики (возвращают Promise<boolean>, о результате рассказывают сами):
+ *            add(text, ev), send(text, ev), removeMine(id), removeSent(id), removeGift(id),
+ *            toggle(id, muted), say(item), problem(text)
+ */
+export function linesSheet({ on }) {
+  let model = { items: [], partner: '', canAdd: true, canSend: true, mine: 0, sent: 0 };
+  const limit = { ...PAGE };
+  let rendered = null;
+
+  const body = h('div', { class: 'settings__body' });
+  const title = h('h2', { class: 'settings__title', id: 'lines-title' }, T.linesTitle);
+  const closeBtn = h('button', { class: 'icon-btn settings__close', type: 'button', 'aria-label': T.close, title: T.close }, svg(ICONS.cross));
+  const card = h('div', { class: 'sheet__card settings__card' }, h('header', { class: 'settings__head' }, title, closeBtn), body);
+  const dialog = h('dialog', { class: 'sheet settings lines', 'aria-labelledby': 'lines-title' }, card);
+
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  closeBtn.addEventListener('click', () => dialog.close());
+
+  // -------------------------------------------------- сочиняем фразу
+  let ev = 'idle';
+  const field = h('textarea', { class: 'lines__field', rows: '2', maxlength: String(LINE_CHARS), placeholder: T.linesPlaceholder, 'aria-label': T.linesPlaceholder });
+  const chips = h('div', { class: 'chips lines__chips', role: 'group', 'aria-label': T.linesEvent },
+    ...LINE_EVENTS.map((kind) => {
+      const chip = h('button', {
+        class: `chip${kind === ev ? ' is-on' : ''}`, type: 'button',
+        'aria-pressed': String(kind === ev), title: T.lineEvents[kind],
+      }, T.lineEvents[kind]);
+      chip.addEventListener('click', () => {
+        ev = kind;
+        for (const other of chips.children) {
+          other.classList.toggle('is-on', other === chip);
+          other.setAttribute('aria-pressed', String(other === chip));
+        }
+      });
+      return chip;
+    }));
+  const count = h('span', { class: 'lines__count' });
+  const addBtn = h('button', { class: 'btn btn--sm', type: 'button' }, svg(ICONS.plus), T.linesAdd);
+  const sendBtn = h('button', { class: 'btn btn--sm', type: 'button' }, svg(ICONS.heart), T.linesSend);
+
+  /** Кнопка на время дела показывает колёсико. */
+  async function run(button, label, fn) {
+    if (button.disabled) return false;
+    const before = [...button.childNodes];
+    button.disabled = true;
+    clear(button).append(spinner(), label);
+    try {
+      return await fn();
+    } finally {
+      button.disabled = false;
+      clear(button).append(...before);
+    }
+  }
+
+  async function submit(button, sending) {
+    const phrase = field.value.trim();
+    if (!phrase) {
+      on.problem(T.linesEmptyText);
+      field.focus();
+      return;
+    }
+    if (sending && !model.canSend) {
+      on.problem(T.linesSendLimit);
+      return;
+    }
+    if (!sending && !model.canAdd) {
+      on.problem(T.linesLimit(LINE_LIMIT));
+      return;
+    }
+    const ok = await run(button, T.save, () => (sending ? on.send(phrase, ev) : on.add(phrase, ev)));
+    if (ok) {
+      field.value = '';
+      updateCount();
+    }
+  }
+
+  addBtn.addEventListener('click', () => submit(addBtn, false));
+  sendBtn.addEventListener('click', () => submit(sendBtn, true));
+  field.addEventListener('keydown', (e) => {
+    // Enter — добавить себе, Shift+Enter — перенос строки
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submit(addBtn, false);
+    }
+  });
+
+  const list = h('div', { class: 'lines' });
+  const composer = h('div', { class: 'lines__composer' },
+    field,
+    h('p', { class: 'eyebrow lines__chips-title' }, T.linesEvent),
+    chips,
+    h('div', { class: 'lines__foot' }, count, h('div', { class: 'lines__btns' }, addBtn, sendBtn)),
+    h('p', { class: 'lines__hint' }, T.linesHint));
+  const main = h('div', { class: 'settings__main' },
+    h('p', { class: 'settings__lead' }, T.linesLead),
+    composer,
+    list,
+    h('p', { class: 'settings__note' }, T.linesNote));
+
+  function updateCount() {
+    count.textContent = `${T.linesCount(model.mine, LINE_LIMIT)} · ${T.galBadgeSent(model.partner)}: ${model.sent}/${SENT_LINE_LIMIT}`;
+  }
+
+  // -------------------------------------------------- список реплик
+  function sectionTitle(kind) {
+    if (kind === 'gift') return T.linesGifts(model.partner);
+    if (kind === 'mine') return T.linesMine;
+    if (kind === 'sent') return T.linesSent(model.partner);
+    return T.linesBuiltins;
+  }
+
+  function row(item) {
+    const label = T.lineEvents[item.ev] ?? T.lineEvents.idle;
+    // отправленные фразы живут в окошке напарника — у себя их можно только забрать
+    const sayable = item.kind !== 'sent';
+    const say = sayable
+      ? h('button', { class: 'line__say', type: 'button', title: T.linesSay },
+        h('span', { class: 'line__text' }, item.text), h('span', { class: 'line__ev' }, label))
+      : h('div', { class: 'line__say is-static' },
+        h('span', { class: 'line__text' }, item.text), h('span', { class: 'line__ev' }, label));
+    if (sayable) say.addEventListener('click', () => on.say(item));
+
+    const tools = h('div', { class: 'line__tools' });
+    if (item.kind !== 'sent') {
+      const mute = h('button', {
+        class: 'icon-btn line__mute', type: 'button', 'aria-pressed': String(Boolean(item.muted)),
+        title: item.muted ? T.galUnmute : T.galMute, 'aria-label': item.muted ? T.galUnmute : T.galMute,
+      }, svg(item.muted ? ICONS.eyeOff : ICONS.eye));
+      mute.addEventListener('click', () => on.toggle(item.id, !item.muted));
+      tools.append(mute);
+    }
+    if (item.kind !== 'builtin') {
+      const title = item.kind === 'sent' ? T.linesUnsend : item.kind === 'gift' ? T.linesGiftDelete : T.linesRemove;
+      const del = h('button', { class: 'icon-btn line__del', type: 'button', title, 'aria-label': title }, svg(ICONS.trash));
+      let armed = 0;
+      del.addEventListener('click', () => {
+        if (Date.now() > armed) {
+          armed = Date.now() + ARM_MS;
+          del.classList.add('is-armed');
+          setTimeout(() => del.classList.remove('is-armed'), ARM_MS);
+          return;
+        }
+        if (item.kind === 'sent') on.removeSent(item.id);
+        else if (item.kind === 'gift') on.removeGift(item.id);
+        else on.removeMine(item.id);
+      });
+      tools.append(del);
+    }
+
+    return h('div', { class: `line${item.muted ? ' is-muted' : ''}`, 'data-kind': item.kind }, say, tools);
+  }
+
+  function section(kind, items) {
+    const wrap = h('section', { class: 'lines__section' },
+      h('h3', { class: 'eyebrow lines__section-title' }, sectionTitle(kind),
+        h('span', { class: 'lines__section-count' }, String(items.length))));
+    const visible = items.slice(0, limit[kind]);
+    for (const item of visible) wrap.append(row(item));
+    if (!items.length && (kind === 'mine' || kind === 'gift')) {
+      wrap.append(h('p', { class: 'lines__empty' }, kind === 'mine' ? T.linesEmptyMine : T.linesEmptyGifts(model.partner)));
+    }
+    if (items.length > visible.length) {
+      const more = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' },
+        `${T.linesMore} (${items.length - visible.length})`);
+      more.addEventListener('click', () => { limit[kind] += PAGE[kind] * 2; render(); });
+      wrap.append(more);
+    } else if (kind === 'builtin' && limit.builtin > PAGE.builtin) {
+      const less = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, T.linesLess);
+      less.addEventListener('click', () => { limit.builtin = PAGE.builtin; render(); wrap.scrollIntoView?.({ block: 'start' }); });
+      wrap.append(less);
+    }
+    return wrap;
+  }
+
+  function render() {
+    const signature = JSON.stringify([model.items.map((it) => [it.id, it.kind, it.muted]), limit, model.partner, model.canAdd, model.canSend]);
+    if (signature === rendered) return;
+    rendered = signature;
+    clear(list);
+    for (const kind of SECTIONS) {
+      const items = model.items.filter((it) => it.kind === kind);
+      if (!items.length && (kind === 'sent' || kind === 'builtin')) continue;
+      list.append(section(kind, items));
+    }
+    updateCount();
+  }
+
+  clear(body).append(main);
+
+  return {
+    dialog,
+
+    /** next: { items: [{ id, kind: 'gift'|'mine'|'sent'|'builtin', ev, text, muted }], partner, canAdd, canSend, mine, sent } */
+    update(next) {
+      model = { ...model, ...next };
+      if (dialog.open) render();
+    },
+
+    open() {
+      render();
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+      body.scrollTop = 0;
+    },
+
+    close() {
+      if (dialog.open) dialog.close();
+    },
+  };
+}

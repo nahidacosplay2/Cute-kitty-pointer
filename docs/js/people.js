@@ -8,7 +8,8 @@ import { PROFILES } from './config.js';
 import { USERS } from './core/ledger.js';
 import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from './core/media.js';
 import {
-  GONE_LIMIT, MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LIMIT, cleanName, cleanPic, cleanSent, emptyProfile, openProfile, sealProfile,
+  GONE_LIMIT, LINE_LIMIT, MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT,
+  cleanLine, cleanName, cleanPic, cleanSent, cleanSentLine, emptyProfile, openProfile, sealProfile,
 } from './core/profile.js';
 import { parsePicKey, picKey } from './core/vault-format.js';
 
@@ -25,6 +26,20 @@ export class TooManyPicsError extends Error {
   constructor() {
     super('too many pictures');
     this.name = 'TooManyPicsError';
+  }
+}
+
+export class TooManyLinesError extends Error {
+  constructor() {
+    super('too many lines');
+    this.name = 'TooManyLinesError';
+  }
+}
+
+export class BadLineError extends Error {
+  constructor() {
+    super('bad line text');
+    this.name = 'BadLineError';
   }
 }
 
@@ -138,13 +153,19 @@ export class People {
   #purgeDeletedGifts() {
     const gone = this.goneOf(this.#partnerOf(this.me));
     if (!gone.length || !this.#alive) return Promise.resolve();
-    const stale = (this.profile(this.me).sent ?? []).filter((pic) => gone.includes(pic.id) && !this.#purged.has(pic.id));
-    if (!stale.length) return Promise.resolve();
-    for (const pic of stale) this.#purged.add(pic.id);
-    return this.#save((p) => { p.sent = (p.sent ?? []).filter((it) => !this.#purged.has(it.id)); })
-      .then(() => { for (const pic of stale) this.#discard(pic); })
+    const mine = this.profile(this.me);
+    const stale = (pic) => gone.includes(pic.id) && !this.#purged.has(pic.id);
+    const stalePics = (mine.sent ?? []).filter(stale);
+    const staleLines = (mine.sentLines ?? []).filter(stale);
+    if (!stalePics.length && !staleLines.length) return Promise.resolve();
+    for (const it of [...stalePics, ...staleLines]) this.#purged.add(it.id);
+    return this.#save((p) => {
+      p.sent = (p.sent ?? []).filter((it) => !this.#purged.has(it.id));
+      p.sentLines = (p.sentLines ?? []).filter((it) => !this.#purged.has(it.id));
+    })
+      .then(() => { for (const pic of stalePics) this.#discard(pic); })
       .catch((err) => {
-        for (const pic of stale) this.#purged.delete(pic.id); // не вышло — повторим в следующий раз
+        for (const it of [...stalePics, ...staleLines]) this.#purged.delete(it.id); // не вышло — повторим
         throw err;
       });
   }
@@ -244,7 +265,8 @@ export class People {
    */
   #tidy(draft) {
     if (!Array.isArray(draft.gone) || !draft.gone.length) return;
-    const listed = (this.profile(this.#partnerOf(this.me)).sent ?? []).map((pic) => pic.id);
+    const theirs = this.profile(this.#partnerOf(this.me));
+    const listed = [...(theirs.sent ?? []), ...(theirs.sentLines ?? [])].map((it) => it.id);
     if (!listed.length) return;
     draft.gone = draft.gone.filter((id) => listed.includes(id));
   }
@@ -343,6 +365,74 @@ export class People {
     if (!pic) return;
     await this.#save((p) => { p.sent = (p.sent ?? []).filter((it) => it.id !== id); });
     this.#discard(pic);
+  }
+
+  // ---------- реплики героя: свои и подаренные ----------
+
+  /** Мои реплики (текст живёт прямо в зашифрованном профиле — альбом не нужен). */
+  myLines() {
+    return this.profile(this.me).lines ?? [];
+  }
+
+  /** Реплики, которые `user` отправил напарнику, без стёртых получателем. */
+  sentLinesBy(user) {
+    const gone = new Set(this.goneOf(this.#partnerOf(user)));
+    return (this.profile(user).sentLines ?? []).filter((line) => !gone.has(line.id));
+  }
+
+  /** Фразы, присланные мне. */
+  giftLinesForMe() {
+    return this.sentLinesBy(this.#partnerOf(this.me)).filter((line) => line.to === this.me);
+  }
+
+  canAddLine() {
+    return this.myLines().length < LINE_LIMIT;
+  }
+
+  canSendLine() {
+    return this.sentLinesBy(this.me).length < SENT_LINE_LIMIT;
+  }
+
+  /** Добавить свою реплику. ev — когда её говорить (см. LINE_EVENTS). → описание */
+  async addLine(text, ev) {
+    if (!this.canAddLine()) throw new TooManyLinesError();
+    const line = cleanLine({ id: newPicId(), text, ev });
+    if (!line) throw new BadLineError();
+    await this.#save((p) => {
+      if ((p.lines ?? []).length >= LINE_LIMIT) throw new TooManyLinesError();
+      p.lines = [...(p.lines ?? []), line];
+    });
+    return line;
+  }
+
+  removeLine(id) {
+    return this.#save((p) => { p.lines = (p.lines ?? []).filter((it) => it.id !== id); });
+  }
+
+  /** Отправить фразу напарнику: её герой будет иногда так говорить. */
+  async sendLine(text, ev, to) {
+    if (!this.canSendLine()) throw new TooManyLinesError();
+    const line = cleanSentLine({ id: newPicId(), text, ev, to, by: this.me }, [to]);
+    if (!line) throw new BadLineError();
+    await this.#save((p) => {
+      if ((p.sentLines ?? []).length >= SENT_LINE_LIMIT) throw new TooManyLinesError();
+      p.sentLines = [...(p.sentLines ?? []), line];
+    });
+    return line;
+  }
+
+  /** Забрать отправленную фразу обратно. */
+  removeSentLine(id) {
+    return this.#save((p) => { p.sentLines = (p.sentLines ?? []).filter((it) => it.id !== id); });
+  }
+
+  /** Стереть присланную фразу: отметка «стёрто» в моём профиле, напарник уберёт её сам. */
+  deleteGiftLine(id) {
+    return this.#save((p) => {
+      const gone = (p.gone ?? []).filter((it) => it !== id);
+      if (gone.length < GONE_LIMIT) gone.push(id);
+      p.gone = gone;
+    });
   }
 
   // ---------- «убрать из разговора» ----------
