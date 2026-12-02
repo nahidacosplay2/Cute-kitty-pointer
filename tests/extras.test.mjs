@@ -1,5 +1,7 @@
 // Профили, картинки, «я в сети» и смена пароля на сайте — на игрушечном GitHub (tests/mock-github.mjs).
 import assert from 'node:assert/strict';
+import { basename, join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { importVerifyKey, randomBytes, fromB64u, signBytes, verifyBytes } from '../docs/js/core/crypto.js';
@@ -430,4 +432,78 @@ test('мост: без приложения вызовы молчат, с мос
   } finally {
     delete globalThis.KittyBridge;
   }
+});
+
+// ---------------------------------------------------------------- словари текстов и иконок
+
+test('все ключи текстов и иконок, которые использует код, существуют', async () => {
+  const { T, LINE_KINDS } = await import('../docs/js/text.js');
+  const { ICONS } = await import('../docs/js/ui/icons.js');
+  const { LINE_EVENTS, SLOTS } = await import('../docs/js/core/profile.js');
+  const files = [];
+  (function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (full.endsWith('.js')) files.push(full);
+    }
+  })(new URL('../docs/js/', import.meta.url).pathname);
+
+  const missing = [];
+  for (const file of files) {
+    if (file.endsWith('/text.js') || file.endsWith('/icons.js')) continue;
+    const source = readFileSync(file, 'utf8');
+    for (const m of source.matchAll(/\bT\.([A-Za-z0-9_]+)/g)) {
+      if (!(m[1] in T)) missing.push(`${basename(file)} → T.${m[1]}`);
+    }
+    for (const m of source.matchAll(/\bICONS\.([A-Za-z0-9_]+)/g)) {
+      if (!(m[1] in ICONS)) missing.push(`${basename(file)} → ICONS.${m[1]}`);
+    }
+  }
+  assert.deepEqual([...new Set(missing)], [], 'в интерфейсе не должно быть «undefined»');
+
+  // словари покрывают все случаи жизни и времена суток
+  assert.ok(LINE_KINDS.every((k) => typeof T.lineEvents[k] === 'string' && T.lineEvents[k]), 'lineEvents');
+  assert.deepEqual(LINE_EVENTS, LINE_KINDS, 'события в профиле и в голосах совпадают');
+  assert.ok(LINE_KINDS.every((k) => typeof T.voiceFallback[k] === 'string' && T.voiceFallback[k]), 'voiceFallback');
+  assert.ok(SLOTS.every((s) => T.slots[s]), 'slots');
+});
+
+test('все CSS-классы, которые ставит код, объявлены в стилях', () => {
+  const cssDir = new URL('../docs/css/', import.meta.url).pathname;
+  const docsDir = new URL('../docs/', import.meta.url).pathname;
+  let css = '';
+  for (const file of readdirSync(cssDir)) if (file.endsWith('.css')) css += readFileSync(join(cssDir, file), 'utf8');
+  // инлайновые <style> на страницах тоже считаются
+  for (const page of ['', 'murk/', 'rere/']) {
+    const html = join(docsDir, page, 'index.html');
+    if (existsSync(html)) for (const m of readFileSync(html, 'utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) css += m[1];
+  }
+
+  const files = [];
+  (function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (full.endsWith('.js')) files.push(full);
+    }
+  })(new URL('../docs/js/', import.meta.url).pathname);
+
+  // классы-метки: их ставит код, чтобы искать свои же элементы (стили им не нужны)
+  const MARKERS = new Set(['gallery', 'settings__main']);
+
+  const missing = new Set();
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    const names = [];
+    for (const m of source.matchAll(/class: (['"`])([^'"`]*)\1/g)) names.push(...m[2].split(/\s+/));
+    for (const m of source.matchAll(/classList\.(?:add|remove|toggle)\(\s*'([a-z0-9_-]+)'/g)) names.push(m[1]);
+    for (const raw of names) {
+      // «gal__badge--${вид}» → проверяем основу «gal__badge»
+      const name = raw.split('$')[0].replace(/-+$/, '');
+      if (!name || MARKERS.has(name)) continue;
+      if (!css.includes(`.${name}`)) missing.add(`${basename(file)} → .${name}`);
+    }
+  }
+  assert.deepEqual([...missing], [], 'класс без стилей — это «голый» элемент в интерфейсе');
 });

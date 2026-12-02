@@ -214,6 +214,11 @@
 .door--rere:hover .door__art img { transform: scale(1.24); }
 .door--rere .door__nick { font-size: clamp(1.9rem, 9.5vw, 2.9rem); color: #3b2412; line-height: 1; }
 
+/* «тебя тут помнят»: класс is-remembered добавляет landing.js — пароль у такого котика не спросят */
+.door.is-remembered {
+  box-shadow: 0 0 0 4px var(--pri), 0 0 46px rgba(110, 195, 255, .5), 0 26px 50px rgba(0, 4, 30, .6);
+}
+.door.is-remembered .door__who { color: var(--pri); }
 /* галочка «тебя тут помнят» (её добавляет landing.js) */
 .door__go svg { width: 1.1em; height: 1.1em; margin-right: -.2em; }
 

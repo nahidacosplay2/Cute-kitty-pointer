@@ -35,6 +35,18 @@ const partner = profile.to;
 let speechLines = null;
 const voice = makeVoice(me, () => ({ me: nameOf(me), partner: nameOf(partner) }), () => speechLines);
 
+/**
+ * Реплика для тоста и уведомления приложения. В облачке герой может и промолчать (если котик
+ * спрятал все фразы этого случая), а вот уведомление без подписи оставлять нельзя.
+ */
+const shout = (kind) => voice.say(kind) || T.voiceFallback[kind] || T.brand;
+
+/** Обрезает длинную цитату, чтобы она влезла в тост. */
+const shorten = (text, max = 70) => {
+  const chars = Array.from(String(text ?? ''));
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
+};
+
 /** Напарника не было дольше этого — говорим, что скучаем (один раз за сессию). */
 const MISS_MS = 12 * 60 * 60_000;
 
@@ -212,7 +224,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     try {
       if (!localStorage.getItem(dayKey)) {
         localStorage.setItem(dayKey, '1');
-        appNotify('hello', voice.say(greet ? 'welcome' : slotOf()), T.appHelloText);
+        appNotify('hello', shout(greet ? 'welcome' : slotOf()), T.appHelloText);
       }
     } catch { /* без памяти просто не здороваемся */ }
   }
@@ -531,7 +543,7 @@ function tickCooldown(state) {
     sound.play('ready');
     say(state, voice.say('ready'), 7000);
     notify({ kind: 'ok', icon: '⭐', title: T.readyTitle, text: T.readyText });
-    appNotify('ready', voice.say('ready'), T.appReadyText);
+    appNotify('ready', shout('ready'), T.appReadyText);
     const c = centre(view.el.cooldown);
     burst(fxEl, c.x, c.y, { count: 14, colors: profile.sparkle, power: 0.6 });
   }
@@ -603,11 +615,11 @@ function applyPresence(state) {
   // «пришёл» — это когда мы уже видели его не в сети, а теперь он тут (а не просто открыли страничку)
   if (info.state === 'online' && before === 'offline') {
     if (!document.hidden) {
-      notify({ kind: 'ok', icon: '💚', title: voice.say('online') });
+      notify({ kind: 'ok', icon: '💚', title: shout('online') });
       sound.play('hello');
     }
     // уведомление приложения долетит, даже если окно свёрнуто
-    appNotify('online', voice.say('online'), T.appOnlineText);
+    appNotify('online', shout('online'), T.appOnlineText);
   }
   // напарника давно не было — скажем, что скучаем (один раз, пока страничка открыта)
   const awayFor = info.state === 'online' || !info.at ? 0 : now() - info.at;
@@ -898,8 +910,8 @@ function announceGifts(state) {
   if (!fresh.length) return;
   state.fresh.pics += fresh.length;
   state.view?.setFresh(state.fresh);
-  notify({ kind: 'plus', icon: '🖼', title: voice.say('gotPic'), ms: 8000 });
-  appNotify('gift', voice.say('gotPic'), T.galGiftNews(nameOf(partner)));
+  notify({ kind: 'plus', icon: '🖼', title: shout('gotPic'), ms: 8000 });
+  appNotify('gift', shout('gotPic'), T.galGiftNews(nameOf(partner)));
   sound.play('hello');
   if (!document.hidden) syncGallery(state);
 }
@@ -1004,7 +1016,12 @@ function announceLines(state) {
   state.view?.setFresh(state.fresh);
   const line = voice.say('gotLine');
   say(state, line, 9000);
-  notify({ kind: 'plus', icon: '💬', title: line || T.linesGiftNews(nameOf(partner)), text: `«${fresh[0].text}»`, ms: 9000 });
+  // в цитате подставляем имена: фраза хранится с {partner} и {me}
+  notify({
+    kind: 'plus', icon: '💬', ms: 9000,
+    title: line || T.linesGiftNews(nameOf(partner)),
+    text: `«${shorten(voice.fill(fresh[0].text))}»`,
+  });
   appNotify('gift', line || T.linesGiftNews(nameOf(partner)), T.linesGiftNews(nameOf(partner)));
   sound.play('hello');
 }
@@ -1037,7 +1054,7 @@ function announceNews(state) {
 
   // приложение для Android уведомит котика, даже если окно свёрнуто
   if (fresh.length === 1) {
-    appNotify(good ? 'plus' : 'minus', voice.say(good ? 'gotPlus' : 'gotMinus'), last.n ? `«${last.n}»` : '');
+    appNotify(good ? 'plus' : 'minus', shout(good ? 'gotPlus' : 'gotMinus'), last.n ? `«${last.n}»` : '');
   } else {
     appNotify(good ? 'plus' : 'minus', T.away(plus, minus, nameOf(partner)), last.n ? `последнее: «${last.n}»` : '');
   }
@@ -1050,7 +1067,7 @@ function announceNews(state) {
     notify({
       kind: good ? 'plus' : 'minus',
       icon: { img: asset(STICKERS[good ? 'plus' : 'minus']) },
-      title: voice.say(good ? 'gotPlus' : 'gotMinus'),
+      title: shout(good ? 'gotPlus' : 'gotMinus'),
       text: last.n ? `«${last.n}»` : '',
       ms: 7000,
     });
