@@ -1,13 +1,14 @@
-# Публикует сайт (папка docs/) на GitHub Pages — для режима «Source: GitHub Actions».
+# Помощник сайта Good Kitty Points. Делает одно из двух — смотря как включён GitHub Pages:
 #
-# Сайт работает и в простом режиме «Deploy from a branch → main → /docs» — тогда этот
-# сценарий ничего не делает (первая задача увидит, что публикация идёт не через Actions, и остановится).
+#   • «Deploy from a branch → main → /docs» (простой режим, см. README): сайт публикует сам GitHub.
+#     Сценарий лишь записывает в docs/vault.json, где лежит хранилище очков, — тогда новым
+#     устройствам не нужно искать его через GitHub API, у которого строгие лимиты для анонимов.
+#   • «GitHub Actions»: сценарий сам собирает и публикует сайт (и кладёт в него свежий vault.json).
 #
 # Запускается:
 #   • при каждом пуше в main;
 #   • когда владелец репозитория создаёт / меняет служебную запись «kitty-vault»
-#     (её делает страница настройки сайта) — тогда в сайт «запекается» свежий
-#     файл vault.json с зашифрованным ключом доступа к хранилищу очков;
+#     (её делает страница настройки сайта);
 #   • вручную: вкладка Actions → Deploy kitty site → Run workflow.
 name: Deploy kitty site
 
@@ -45,19 +46,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mode="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.build_type' 2>/dev/null || true)"
-          mode="${mode:-off}"
+          mode=""
+          for attempt in 1 2 3; do
+            if answer="$(gh api "repos/${GITHUB_REPOSITORY}/pages" --jq '.build_type // "legacy"' 2>&1)"; then
+              mode="$answer"
+              break
+            fi
+            echo "GitHub ответил: ${answer}"
+            # 404 — это не сбой: Pages в репозитории просто ещё не включён
+            case "$answer" in *"HTTP 404"*) mode="off"; break ;; esac
+            sleep 5
+          done
+          if [ -z "$mode" ]; then
+            echo "::error title=Good Kitty Points::Не получилось узнать у GitHub, как публикуется сайт. Запусти сценарий ещё раз (кнопка Re-run jobs)."
+            exit 1
+          fi
           echo "mode=${mode}" >> "$GITHUB_OUTPUT"
           case "$mode" in
             workflow) echo "GitHub Pages публикуется через Actions — собираем сайт." ;;
-            legacy)   echo "::notice title=Good Kitty Points::Сайт публикуется прямо из ветки (Deploy from a branch) — этому сценарию делать нечего." ;;
-            *)        echo "::notice title=Good Kitty Points::GitHub Pages ещё не включён. Включи: Settings → Pages → Source → «Deploy from a branch» (main, /docs) или «GitHub Actions»." ;;
+            off)      echo "::notice title=Good Kitty Points::GitHub Pages ещё не включён. Включи: Settings → Pages → Source → «Deploy from a branch» (main, /docs)." ;;
+            *)        echo "Сайт публикуется прямо из ветки (Deploy from a branch)." ;;
           esac
+
+  remember:
+    name: Запоминаем, где хранилище
+    # Простой режим (или Pages ещё не включён): сборки нет, поэтому сведения о хранилище кладём
+    # прямо в репозиторий. В файле только номер записи и зашифрованный ключ — то же самое
+    # и так открыто лежит в Issues. Если что-то не получится, сайт найдёт хранилище сам.
+    needs: check
+    if: needs.check.result == 'success' && needs.check.outputs.mode != 'workflow'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Update docs/vault.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash tools/remember-vault.sh
 
   deploy:
     name: Публикация
     needs: check
-    if: needs.check.outputs.mode == 'workflow'
+    if: needs.check.result == 'success' && needs.check.outputs.mode == 'workflow'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
