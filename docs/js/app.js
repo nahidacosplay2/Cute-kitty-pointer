@@ -38,6 +38,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const baseTitle = document.title;
 const pageTitle = () => `${nameOf(me)} · ${T.brand}`;
 const builtinHeroes = profile.heroes.map((pic) => ({ ...pic, src: asset(pic.src) }));
+// Своя картинка не скачалась: пробуем до PIC_TRIES раз, с растущей паузой. Проверяет это таймер,
+// который тикает раз в 20 секунд, так что попытки выходят примерно на 20-й и 60-й секунде.
+const PIC_TRIES = 3;
+const PIC_RETRY_MS = 15_000;
 
 sound.wave = profile.wave;
 ambient($('#ambient'), me === 'murk'
@@ -124,6 +128,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     presence: null,      // кто в сети
     pics: new PicCache(),
     faceKeys: { murk: null, rere: null }, // какая аватарка сейчас показана у каждого
+    faceFails: new Map(), // отпечаток аватарки → { count, retryAt }: сколько раз не скачалась и когда пробовать снова
     partnerState: null,  // 'online' | 'offline' | 'unknown' — чтобы заметить, как напарник пришёл
     heroTurn: 0,         // сколько раз котик сам пролистал картинку
     heroPics: builtinHeroes,
@@ -184,6 +189,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   });
   every(20_000, () => {
     updateHero(state);
+    applyFaces(state);    // вдруг аватарка в прошлый раз не скачалась
     applyPresence(state); // отметка напарника могла «протухнуть»
   });
   every(10 * 60_000, () => syncClock(new URL('vault.json', SITE_BASE).href));
@@ -238,9 +244,14 @@ function updateHero(state) {
     return;
   }
   // Своя картинка ещё не скачана и не расшифрована: начинаем, а пока показываем что-нибудь готовое.
-  if (!pick.loading && state.people) {
+  if (!pick.loading && state.people && Date.now() >= (pick.retryAt ?? 0)) {
     pick.loading = state.people.url(pick.pic)
-      .then((url) => { pick.src = url; }, () => { pick.broken = true; })
+      .then((url) => { pick.src = url; }, () => {
+        // не скачалась: связь могла моргнуть — попробуем ещё пару раз попозже, потом махнём лапкой
+        pick.fails = (pick.fails ?? 0) + 1;
+        if (pick.fails >= PIC_TRIES) pick.broken = true;
+        else pick.retryAt = Date.now() + PIC_RETRY_MS * pick.fails;
+      })
       .finally(() => {
         pick.loading = null;
         if (!state.alive) return;
@@ -377,6 +388,7 @@ function dropPeople(state) {
   state.partnerState = null;
   state.heroEntries.clear();
   state.heroPics = builtinHeroes;
+  state.faceFails.clear();
   state.faceKeys = { murk: null, rere: null };
   for (const user of USERS) setFace(user, null);
   if (setNames({})) state.view.namesChanged();
@@ -441,22 +453,39 @@ function applyPeople(state) {
     view.namesChanged();
     tickCooldown(state); // в заголовке вкладки тоже есть имя
   }
+  applyFaces(state);
+  refreshHeroPics(state);
+  syncSettings(state);
+}
+
+/** Аватарки обоих котиков: свои из профиля (их нужно скачать и расшифровать) или обычные. */
+function applyFaces(state) {
+  const { people } = state;
+  if (!people || !state.alive) return;
   for (const user of USERS) {
     const pic = people.profile(user).avatar;
     const key = pic?.sha ?? null;
     if (state.faceKeys[user] === key) continue;
-    state.faceKeys[user] = key;
     if (!pic) {
+      state.faceKeys[user] = null;
       setFace(user, null);
       continue;
     }
+    const failed = state.faceFails.get(key);
+    if (failed && (failed.count >= PIC_TRIES || Date.now() < failed.retryAt)) continue;
+    state.faceKeys[user] = key;
     people.url(pic).then(
       (url) => { if (state.people === people && state.faceKeys[user] === key) setFace(user, url); },
-      () => { /* не скачалась — остаётся обычная аватарка */ },
+      () => {
+        // Не скачалась — пока остаётся прежняя аватарка. Связь могла моргнуть, поэтому чуть позже
+        // попробуем ещё (см. таймер в enter), но не до бесконечности: кусочки могли и удалить.
+        if (state.people !== people) return;
+        const count = (state.faceFails.get(key)?.count ?? 0) + 1;
+        state.faceFails.set(key, { count, retryAt: Date.now() + PIC_RETRY_MS * count });
+        if (state.faceKeys[user] === key) state.faceKeys[user] = undefined;
+      },
     );
   }
-  refreshHeroPics(state);
-  syncSettings(state);
 }
 
 /** Напарник в сети? Показываем это и радуемся, когда он появляется. */

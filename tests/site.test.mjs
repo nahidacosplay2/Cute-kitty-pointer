@@ -294,6 +294,51 @@ test('картинки для диалога: время суток, лимит,
   await assert.rejects(other.people.url(b));
 });
 
+test('профиль: одновременные изменения не затирают друг друга', async () => {
+  const w = await world();
+  const murk = device(w, 'murk');
+
+  // котик быстро нажал три разные кнопки
+  await Promise.all([
+    murk.people.setName('Мурк'),
+    murk.people.addPic(picture(randomBytes(900)), { w: 100, h: 100, when: 'night' }),
+    murk.people.setBuiltins(false),
+  ]);
+  const mine = murk.people.profile('murk');
+  assert.deepEqual([mine.name, mine.pics.length, mine.pics[0].when, mine.builtins, mine.seq], ['Мурк', 1, 'night', false, 3]);
+  const rere = device(w, 'rere');
+  await rere.refresh();
+  assert.deepEqual(rere.people.profile('murk'), mine, 'напарник видит всё то же самое');
+
+  // неудавшееся изменение (запись не дошла до хранилища) не мешает следующим
+  const write = murk.store.writeRecord.bind(murk.store);
+  let fail = true;
+  murk.store.writeRecord = (...args) => {
+    if (!fail) return write(...args);
+    fail = false;
+    return Promise.reject(new Error('связь моргнула'));
+  };
+  const failed = murk.people.setName('Не получится');
+  const next = murk.people.setName('Получится');
+  await assert.rejects(failed, /моргнула/);
+  await next;
+  assert.equal(murk.people.name('murk'), 'Получится');
+  assert.equal(murk.people.profile('murk').pics.length, 1, 'картинка на месте');
+
+  // место осталось одно, а картинки добавляют две сразу: помещается одна, лишняя не остаётся в альбоме
+  for (let i = 1; i < PIC_LIMIT - 1; i++) await murk.people.addPic(picture(randomBytes(300 + i)), { w: 100, h: 100 });
+  assert.equal(murk.people.profile('murk').pics.length, PIC_LIMIT - 1);
+  const results = await Promise.allSettled([
+    murk.people.addPic(picture(randomBytes(700)), { w: 100, h: 100 }),
+    murk.people.addPic(picture(randomBytes(701)), { w: 100, h: 100 }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.ok(results.find((r) => r.status === 'rejected').reason instanceof TooManyPicsError);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(murk.people.profile('murk').pics.length, PIC_LIMIT);
+  assert.equal(albumParts(w).length, PIC_LIMIT);
+});
+
 test('профиль: откат и пропажа в хранилище чинятся сами, память устройства показывает имя без сети', async () => {
   const w = await world();
   const memory = new MemoryStorage();

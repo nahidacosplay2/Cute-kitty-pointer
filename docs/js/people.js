@@ -37,6 +37,9 @@ export class People {
 
   #alive = true;
 
+  /** очередь изменений моего профиля: каждое следующее ждёт, пока сохранится предыдущее */
+  #saving = Promise.resolve();
+
   /**
    * @param me, signKey, verifyKeys, dataKey — кто вошёл и его ключи
    * @param store     хранилище записей (GitHubStore или LocalStore)
@@ -181,8 +184,18 @@ export class People {
 
   // ---------- изменение своего профиля ----------
 
-  /** change(черновик) правит копию моего профиля; затем она подписывается и сохраняется. */
-  async #save(change) {
+  /**
+   * change(черновик) правит копию моего профиля; затем она подписывается и сохраняется.
+   * Изменения выполняются строго по очереди: иначе два одновременных («добавить картинку» и тут же
+   * «показывать ночью») начали бы с одной и той же копии, и второе затёрло бы первое.
+   */
+  #save(change) {
+    const run = this.#saving.then(() => this.#saveNow(change));
+    this.#saving = run.catch(() => {});
+    return run;
+  }
+
+  async #saveNow(change) {
     const mine = this.#state[this.me];
     const draft = structuredClone(mine.profile);
     change(draft);
@@ -230,7 +243,11 @@ export class People {
     const uploaded = await this.#upload(image, meta);
     const pic = cleanPic({ ...uploaded, when: meta.when, focus: meta.focus });
     try {
-      await this.#save((p) => { p.pics.push(pic); });
+      await this.#save((p) => {
+        // пока картинка загружалась, место могла занять другая (добавленная в соседней вкладке)
+        if (p.pics.length >= PIC_LIMIT) throw new TooManyPicsError();
+        p.pics.push(pic);
+      });
     } catch (err) {
       this.#discard(pic);
       throw err;

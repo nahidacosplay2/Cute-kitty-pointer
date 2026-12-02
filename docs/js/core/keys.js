@@ -98,15 +98,17 @@ export async function buildEnvelope({ user, password, vk, signPkcs8, n, auth = A
 
 /**
  * Настройки входа с учётом паролей, сменённых на сайте: если для котика есть подходящий сейф,
- * он заменяет встроенный (и прежний пароль перестаёт подходить). Сейфы от прежнего поколения
- * ключей — например, после «npm run passwords» с нуля — не учитываются.
+ * он заменяет встроенный (и прежний пароль перестаёт подходить). Не учитываются сейфы:
+ *   • от прежнего поколения ключей — например, после «npm run passwords» с нуля;
+ *   • старше встроенного (у каждого сейфа есть номер n: больше — новее). Так хозяин сайта может
+ *     выдать новый пароль через «npm run passwords», даже если котик забыл тот, что задал на сайте.
  */
 export async function effectiveAuth(envelopes, auth = AUTH) {
   if (!envelopes) return auth;
   const users = { ...auth.users };
   for (const [user, entry] of Object.entries(auth.users)) {
     const env = envelopes[user];
-    if (!env || env.for !== await pubFingerprint(entry.pub)) continue;
+    if (!env || !(env.n > (entry.n ?? 0)) || env.for !== await pubFingerprint(entry.pub)) continue;
     users[user] = { ...entry, salt: env.salt, wrap: env.wrap, sign: env.sign, n: env.n };
   }
   return { ...auth, users };
@@ -131,8 +133,9 @@ export async function openToken(tokenKey, blob) {
  * Собирает содержимое js/auth-config.js для заданных паролей.
  * `keep` = { vk, sign: { murk: pkcs8, rere: pkcs8 }, pub: { murk, rere } } — если передать прежние ключи,
  * уже накопленные очки останутся на месте после смены паролей.
+ * `n` — номер этих сейфов (см. effectiveAuth): они важнее всех сейфов из хранилища с меньшим номером.
  */
-export async function buildAuthConfig({ passwords, iterations = 600_000, keep = null }) {
+export async function buildAuthConfig({ passwords, iterations = 600_000, keep = null, n = 0 }) {
   const vk = keep?.vk ?? randomBytes(32);
   const users = {};
   for (const [user, password] of Object.entries(passwords)) {
@@ -154,6 +157,7 @@ export async function buildAuthConfig({ passwords, iterations = 600_000, keep = 
       pub,
       sign: await seal(userKey, signPkcs8, signAad(user)),
     };
+    if (n > 0) users[user].n = n;
   }
   return { v: 1, kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations }, users };
 }

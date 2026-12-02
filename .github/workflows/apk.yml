@@ -39,6 +39,10 @@ jobs:
           REPO: ${{ github.event.repository.name }}
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.${{ github.run_number }}
+          # Необязательно: свой постоянный ключ подписи (см. README → «Приложение для Android»).
+          # Пока этих секретов нет, каждая сборка подписывается новым одноразовым ключом.
+          KEYSTORE_B64: ${{ secrets.KITTY_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KITTY_KEYSTORE_PASS }}
         run: |
           owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
           if [ "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" = "${owner}.github.io" ]; then

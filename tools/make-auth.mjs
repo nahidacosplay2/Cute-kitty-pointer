@@ -6,15 +6,21 @@
 // Скрипт спросит новые пароли и перезапишет docs/js/auth-config.js. В этот файл попадают
 // только соль, зашифрованные «сейфы» и открытые ключи — сами пароли нигде не сохраняются.
 //
-// Чтобы накопленные очки остались на месте, скрипт попросит оба ТЕКУЩИХ пароля: ими он откроет
-// старые сейфы и переложит те же ключи под новые пароли. Если текущие пароли не указать,
+// Чтобы накопленные очки остались на месте, скрипт попросит оба ПРЕЖНИХ пароля: ими он откроет
+// старые сейфы и переложит те же ключи под новые пароли. Если прежние пароли не указать,
 // будут созданы новые ключи — счёт начнётся с нуля, а хранилище нужно будет подключить заново (/setup/).
+//
+// «Прежний пароль» — это либо тот, что задавали этим скриптом в прошлый раз, либо тот, на который
+// котик сменил его в настройках сайта (такие смены скрипт узнаёт из docs/vault.json — поэтому
+// перед запуском сделай git pull). Годится любой из двух: значит, если котик забыл слово,
+// которое сам задал на сайте, хозяин всё равно может выдать ему новое, зная самое первое.
+// Новые пароли отменяют все смены, сделанные на сайте до этого.
 //
 // Без вопросов (для автоматизации):
 //   KITTY_PW_MURK=… KITTY_PW_RERE=… [KITTY_OLD_MURK=… KITTY_OLD_RERE=…] node tools/make-auth.mjs
 
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -45,12 +51,13 @@ async function main() {
   // auth-config.js может ещё не существовать — тогда keys.js не загрузится; подставим заглушку.
   if (!existsSync(target)) await writeFile(target, 'export const AUTH = { v: 1, kdf: {}, users: {} };\n');
   const { AUTH } = await import(`${pathToFileURL(target).href}?t=${Date.now()}`);
-  const { buildAuthConfig, unlockRaw, userKeyFromPassword } = await import('../docs/js/core/keys.js');
+  const { buildAuthConfig, effectiveAuth, unlockRaw, userKeyFromPassword } = await import('../docs/js/core/keys.js');
+  const { parseVaultFile } = await import('../docs/js/core/vault-format.js');
 
   const passwords = {};
   for (const user of USERS) {
     const value = process.env[`KITTY_PW_${user.toUpperCase()}`] ?? (await ask(`Новый пароль для ${user}: `));
-    if (normalizePassword(value).length < 4) throw new Error(`Пароль для ${user} слишком короткий (нужно хотя бы 4 символа).`);
+    if (Array.from(normalizePassword(value)).length < 6) throw new Error(`Пароль для ${user} слишком короткий (нужно хотя бы 6 символов).`);
     passwords[user] = value;
   }
   if (normalizePassword(passwords.murk) === normalizePassword(passwords.rere)) {
@@ -64,27 +71,36 @@ async function main() {
     const old = {};
     for (const user of USERS) {
       old[user] = process.env[`KITTY_OLD_${user.toUpperCase()}`]
-        ?? (interactive ? await ask(`ТЕКУЩИЙ пароль ${user} (Enter — начать счёт с нуля): `) : '');
+        ?? (interactive ? await ask(`ПРЕЖНИЙ пароль ${user} (Enter — начать счёт с нуля): `) : '');
     }
     if (USERS.every((u) => old[u])) {
+      // Пароль могли сменить и на сайте: тогда новый сейф лежит в хранилище (и в docs/vault.json).
+      let onSite = AUTH;
+      try {
+        const vault = parseVaultFile(JSON.parse(await readFile(join(root, 'docs', 'vault.json'), 'utf8')));
+        onSite = await effectiveAuth(vault?.keys ?? null, AUTH);
+      } catch { /* файла нет или он испорчен — обойдёмся встроенными сейфами */ }
       keep = { sign: {}, pub: {} };
       for (const user of USERS) {
-        let raw;
-        try {
-          raw = await unlockRaw(user, await userKeyFromPassword(user, old[user], AUTH), AUTH);
-        } catch {
-          throw new Error(`Текущий пароль ${user} не подошёл. Ничего не изменено.`);
+        let raw = null;
+        for (const safes of [onSite, AUTH]) {
+          try {
+            raw = await unlockRaw(user, await userKeyFromPassword(user, old[user], safes), safes);
+            break;
+          } catch { /* не этот сейф — пробуем следующий */ }
         }
+        if (!raw) throw new Error(`Прежний пароль ${user} не подошёл. Ничего не изменено.`);
         keep.vk = raw.vk;
         keep.sign[user] = raw.signPkcs8;
         keep.pub[user] = AUTH.users[user].pub;
       }
     } else if (USERS.some((u) => old[u])) {
-      throw new Error('Чтобы сохранить очки, нужны оба текущих пароля. Ничего не изменено.');
+      throw new Error('Чтобы сохранить очки, нужны оба прежних пароля. Ничего не изменено.');
     }
   }
 
-  const auth = await buildAuthConfig({ passwords, keep });
+  // Номер сейфов — нынешнее время: так они заведомо новее всех смен пароля, сделанных на сайте раньше.
+  const auth = await buildAuthConfig({ passwords, keep, n: Math.floor(Date.now() / 1000) });
   const file = `// Сгенерировано tools/make-auth.mjs — не редактируй руками.
 // Здесь НЕТ паролей: только соль, зашифрованные паролем «сейфы» (wrap, sign)
 // и открытые ключи (pub) для проверки подписей.

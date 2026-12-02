@@ -92,6 +92,35 @@ test('смена пароля: сейф от прежнего поколения
   assert.equal(await effectiveAuth(null, auth), auth);
 });
 
+test('смена пароля: сейф новее встроенного побеждает, а старее — нет (хозяин может выдать пароль заново)', async () => {
+  const raw = await unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), auth);
+  const onSite = await buildEnvelope({ user: 'murk', password: 'changed-on-site', n: 2, auth, ...raw });
+
+  // обычный случай: во встроенных сейфах номера нет (0) — действует сейф с сайта
+  let eff = await effectiveAuth({ murk: onSite.envelope }, auth);
+  assert.equal(eff.users.murk.n, 2);
+  await assert.rejects(userKeyFromPassword('murk', 'pw-murk', eff).then((k) => unlockRaw('murk', k, eff)), WrongPasswordError);
+
+  // котик забыл слово, и хозяин сделал «npm run passwords» (те же ключи, новые пароли, номер — время)
+  const keep = { vk: raw.vk, sign: {}, pub: {} };
+  for (const user of ['murk', 'rere']) {
+    keep.sign[user] = (await unlockRaw(user, await userKeyFromPassword(user, `pw-${user}`, auth), auth)).signPkcs8;
+    keep.pub[user] = auth.users[user].pub;
+  }
+  const reissued = await buildAuthConfig({ passwords: { murk: 'from-owner', rere: 'from-owner-2' }, iterations: 1000, keep, n: 1_800_000_000 });
+  assert.equal(reissued.users.murk.n, 1_800_000_000);
+  assert.equal(reissued.users.murk.pub, auth.users.murk.pub, 'ключи те же');
+  eff = await effectiveAuth({ murk: onSite.envelope }, reissued);
+  assert.equal(eff.users.murk.salt, reissued.users.murk.salt, 'сейф с сайта устарел');
+  assert.deepEqual((await unlockRaw('murk', await userKeyFromPassword('murk', 'from-owner', eff), eff)).vk, raw.vk);
+
+  // следующая смена на сайте получает номер больше встроенного — и снова действует
+  const later = await buildEnvelope({ user: 'murk', password: 'again-on-site', n: reissued.users.murk.n + 1, auth: reissued, ...raw });
+  eff = await effectiveAuth({ murk: later.envelope }, reissued);
+  assert.equal(eff.users.murk.salt, later.envelope.salt);
+  assert.equal(validEnvelope(later.envelope), true);
+});
+
 test('сейфы: проверка, чистка и выбор более нового', () => {
   const env = (n) => ({ n, for: 'F'.repeat(22), salt: 'S'.repeat(22), wrap: 'W'.repeat(80), sign: 'G'.repeat(222) });
   assert.ok(validEnvelope(env(1)));

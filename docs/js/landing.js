@@ -1,5 +1,6 @@
 // Главная страница: выбор «кто ты, котик?».
 
+import { apkUrl, insideApp } from './config.js';
 import { hasSession } from './session.js';
 import { svg } from './ui/dom.js';
 import { ambient, clickSparkles } from './ui/fx.js';
@@ -29,4 +30,11 @@ if (remembered.length === 1 && !choosing) {
     count: 26, colors: ['#ffffff', '#ffc21a', '#ff9d0a', '#ff7b6b'], shapes: ['star5', 'star4'], size: [8, 20], anim: 'drift',
   });
   clickSparkles(document.querySelector('#fx'), ['#ffffff', '#9df4ff', '#ffd23a', '#ff8a5c']);
+
+  // ссылка на приложение — всем, кроме тех, кто уже смотрит сайт из него
+  const apk = document.querySelector('#apk-link');
+  if (apk && !insideApp()) {
+    apk.href = apkUrl();
+    apk.hidden = false;
+  }
 }
