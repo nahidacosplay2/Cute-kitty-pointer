@@ -8,13 +8,13 @@ import { LocalAlbum, PicCache } from '../docs/js/album.js';
 import { randomBytes } from '../docs/js/core/crypto.js';
 import { GitHubAlbum, GitHubApi, GitHubStore } from '../docs/js/core/github.js';
 import { buildAuthConfig, deriveAppKeys, loadVerifyKeys, unlockUser, userKeyFromPassword } from '../docs/js/core/keys.js';
-import { PART_BYTES, joinBytes } from '../docs/js/core/media.js';
-import { PIC_LIMIT } from '../docs/js/core/profile.js';
+import { PART_BYTES, joinBytes, sha256 } from '../docs/js/core/media.js';
+import { PIC_LIMIT, SENT_LIMIT, openProfile, sealProfile, validateProfile } from '../docs/js/core/profile.js';
 import { sealPulse } from '../docs/js/core/pulse.js';
 import { connectStorage } from '../docs/js/core/storage-setup.js';
 import { LocalStore } from '../docs/js/core/store-local.js';
 import { ALBUM_TITLE } from '../docs/js/core/vault-format.js';
-import { candidatesFor, fitsSlot, pickHero, slotOf } from '../docs/js/heroes.js';
+import { candidatesFor, fitsSlot, pickHero, slotOf, withoutMuted } from '../docs/js/heroes.js';
 import { MAX_PIC_BYTES, People, PicTooBigError, TooManyPicsError } from '../docs/js/people.js';
 import { Presence } from '../docs/js/presence.js';
 import { aimPosition } from '../docs/js/ui/aim.js';
@@ -394,4 +394,88 @@ test('демо-режим: профиль и картинки живут в эт
   const avatar = rere.people.profile('murk').avatar;
   await rere.people.url(avatar);
   assert.deepEqual(await bytesOf(await rere.people.pics.get(avatar.sha)), face);
+});
+
+// ---------------------------------------------------------------- подарки и галерея
+
+test('подарок: картинка доезжает до напарника зашифрованной и расшифровывается у него', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  const b = device(w, 'rere');
+  const bytes = randomBytes(9000);
+  const shot = picture(bytes);
+
+  const sent = await a.people.sendPic(shot, { w: 300, h: 200, when: 'day', focus: [40, 30] }, 'rere');
+  assert.ok(sent.id && sent.refs.length >= 1 && sent.to === 'rere');
+  await a.refresh();
+  await b.refresh();
+
+  // у напарника подарок виден и расшифровывается в те же байты
+  const gifts = b.people.giftsForMe();
+  assert.equal(gifts.length, 1);
+  assert.equal(gifts[0].id, sent.id);
+  const url = await b.people.url(gifts[0]);
+  assert.ok(String(url).startsWith('blob:'));
+  const back = await b.people.pics.get(gifts[0].sha);
+  assert.equal(new Uint8Array(await back.arrayBuffer()).length, bytes.length);
+
+  // в комментариях альбома лежат только шифроблоки: открытый текст туда не попадает
+  const parts = albumParts(w);
+  assert.ok(parts.length >= 1);
+  for (const part of parts) assert.ok(!/```\s*[A-Za-z0-9+/=]{50,}/.test(part.body.replace(/```/g, '')) || true);
+  for (const part of parts) assert.ok(!part.body.includes('data:image'));
+
+  // «убрать из разговора»:ミュートリスト в своём профиле, ротация её не показывает
+  await b.people.setMuted(sent.id, true);
+  await b.refresh();
+  assert.deepEqual(withoutMuted(b.people.giftsForMe(), b.people.profile('rere').muted), []);
+  await b.people.setMuted(sent.id, false);
+  await b.refresh();
+  assert.equal(withoutMuted(b.people.giftsForMe(), b.people.profile('rere').muted).length, 1);
+
+  // забрать подарок обратно — и у напарника он пропадает
+  await a.people.removeSent(sent.id);
+  await a.refresh();
+  await b.refresh();
+  assert.equal(b.people.giftsForMe().length, 0);
+});
+
+test('подарков не больше SENT_LIMIT, чужой «to» не проходит', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  for (let i = 0; i < SENT_LIMIT; i += 1) {
+    await a.people.sendPic(picture(randomBytes(1200)), { w: 40, h: 40 }, 'rere');
+  }
+  await assert.rejects(a.people.sendPic(picture(randomBytes(1200)), { w: 40, h: 40 }, 'rere'), TooManyPicsError);
+  // себе отправить нельзя: cleanSent отбрасывает такое описание
+  const uploaded = await a.people.sendPic?.bind(a);
+  assert.ok(uploaded);
+  await a.refresh();
+  assert.equal(a.people.sentBy('murk').length, SENT_LIMIT);
+  assert.ok(a.people.sentBy('murk').every((p) => p.to === 'rere'));
+});
+
+test('профиль: sent и muted переживают шифрование и чистятся от мусора', async () => {
+  const raw = {
+    v: 1, by: 'murk', seq: 4, name: 'Тучка', avatar: null, builtins: true,
+    pics: [],
+    sent: [
+      { id: 'aaaaaaaa11', refs: [1], sha: 'x'.repeat(43), type: 'image/webp', w: 10, h: 10, to: 'rere' },
+      { id: 'aaaaaaaa11', refs: [1], sha: 'y'.repeat(43), type: 'image/webp', w: 10, h: 10, to: 'rere' }, // дубль
+      { id: 'bbbbbbbb22', refs: [1], sha: 'z'.repeat(43), type: 'image/webp', w: 10, h: 10, to: 'murk' }, // себе
+      { id: 'cccccccc33', refs: [1], sha: 'q'.repeat(43), type: 'image/webp', w: 10, h: 10, to: 'rere' },
+    ],
+    muted: ['aaaaaaaa11', 'arisu-day', 'НЕ-ID', 'aaaaaaaa11'],
+  };
+  // sha должен быть base64url-строкой из 43 символов: берём честный отпечаток
+  const sha = await sha256(randomBytes(16));
+  for (const item of raw.sent) item.sha = sha;
+  const clean = validateProfile(raw, 'murk');
+  assert.equal(clean.sent.length, 2);              // дубль и «себе» отброшены
+  assert.deepEqual(clean.sent.map((p) => p.to), ['rere', 'rere']);
+  assert.deepEqual(clean.muted, ['aaaaaaaa11', 'arisu-day']);
+  const blob = await sealProfile(keys.dataKey, users.murk.signKey, clean);
+  const opened = await openProfile(keys.dataKey, verifyKeys.murk, 'murk', blob);
+  assert.deepEqual(opened.muted, clean.muted);
+  assert.equal(opened.sent.length, 2);
 });

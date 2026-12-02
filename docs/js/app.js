@@ -21,6 +21,7 @@ import { clearSession, isRemembered, loadSession, saveSession } from './session.
 import { T, formatCountdown, formatWait, voice as makeVoice } from './text.js';
 import { $, clear, h, replay } from './ui/dom.js';
 import { ambient, burst, buzz, centre, clickSparkles, crumble, floatText, fly, sound } from './ui/fx.js';
+import { gallerySheet } from './ui/gallery.js';
 import { settingsSheet } from './ui/settings.js';
 import { toast } from './ui/toast.js';
 import { bootView, confirmDialog, loginView, mainView, nameOf, setFace, setNames } from './ui/views.js';
@@ -132,6 +133,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     faceFails: new Map(), // отпечаток аватарки → { count, retryAt }: сколько раз не скачалась и когда пробовать снова
     partnerState: null,  // 'online' | 'offline' | 'unknown' — чтобы заметить, как напарник пришёл
     heroTurn: 0,         // сколько раз котик сам пролистал картинку
+    heroPinned: null,    // картинка, выбранная в галерее «показать сейчас»
     heroPics: builtinHeroes,
     heroEntries: new Map(), // свои картинки для диалога: отпечаток → { src, … }
     heroShown: false,
@@ -139,6 +141,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
 
   const confirm = confirmDialog({ partner });
   const settings = settingsSheet({ me, on: settingsHandlers(state), picBytes: MAX_PIC_BYTES - 4000, minPassword: MIN_PASSWORD });
+  const gallery = gallerySheet({ me, on: galleryHandlers(state), picBytes: MAX_PIC_BYTES - 4000 });
   const view = mainView({
     me,
     speaker: voice.speaker,
@@ -153,8 +156,15 @@ async function enter({ vk, signKey, userKey }, { greet }) {
       },
       nextHero: () => {
         state.heroTurn += 1;
+        state.heroPinned = null; // листаем дальше — выбор из галереи отцеплен
         updateHero(state);
+        syncGallery(state);
         sound.play('tap');
+      },
+      gallery: () => {
+        sound.play('tap');
+        syncGallery(state);
+        gallery.open();
       },
       toggleSound: () => {
         sound.set(!sound.enabled);
@@ -166,12 +176,13 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   });
   state.view = view;
   state.settings = settings;
+  state.gallery = gallery;
   view.setSoundIcon(sound.enabled);
   view.setSync('wait');
   view.setCooldown(0, CONFIG.cooldownMs);
   updateHero(state);
   show(view.root);
-  appEl.append(confirm.dialog, settings.dialog);
+  appEl.append(confirm.dialog, settings.dialog, gallery.dialog);
   // после входа — приветствие, а если котика узнали сами — реплика про нынешнее время суток
   say(state, voice.say(greet ? 'welcome' : slotOf()), 6000);
   // милое уведомление при открытии приложения — не чаще раза в день
@@ -247,7 +258,9 @@ function say(state, text, holdMs = 0) {
 /** Зависит от времени суток и сменяется раз в CONFIG.heroMs (или когда котик нажал на неё). */
 function updateHero(state) {
   const slot = slotOf();
-  const pick = pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn);
+  // картинка, выбранная в галерее, держится в окошке, пока котик сам не пролистает дальше
+  const pick = (state.heroPinned && state.heroPics.find((p) => p.id === state.heroPinned))
+    || pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn);
   if (!pick) return;
   if (pick.src) {
     state.heroShown = true;
@@ -279,19 +292,28 @@ function updateHero(state) {
 
 /** Собирает список картинок: свои (из профиля) и встроенные. */
 function refreshHeroPics(state) {
-  const mine = state.people?.profile(me);
-  const custom = (mine?.pics ?? []).map((pic) => {
+  const people = state.people;
+  const mine = people?.profile(me);
+  const muted = new Set(mine?.muted ?? []);
+  const custom = [];
+  // свои картинки и подарки от напарника — все зашифрованы в альбоме и расшифровываются на лету
+  for (const pic of [...(mine?.pics ?? []), ...(people?.giftsForMe() ?? [])]) {
     let entry = state.heroEntries.get(pic.sha);
     if (!entry) {
-      entry = { pic, src: null, width: pic.w, height: pic.h };
+      entry = { pic, id: pic.id, src: null, width: pic.w, height: pic.h };
       state.heroEntries.set(pic.sha, entry);
     }
+    entry.id = pic.id;
     entry.when = pic.when;
     entry.focus = pic.focus;
-    return entry;
-  });
-  const list = custom.filter((entry) => !entry.broken);
-  state.heroPics = list.length && mine.builtins === false ? list : [...list, ...builtinHeroes];
+    if (!entry.broken && !muted.has(pic.id)) custom.push(entry);
+  }
+  // встроенные картинки можно выключить совсем (галочка в настройках) или по одной (галерея);
+  // если своих нет вовсе — встроенные остаются, чтобы окошко не пустовало
+  const wantBuiltins = mine?.builtins !== false;
+  const builtins = (wantBuiltins || !custom.length ? builtinHeroes : []).filter((b) => !muted.has(b.id));
+  state.heroPics = [...custom, ...builtins];
+  if (state.heroPinned && !state.heroPics.some((p) => p.id === state.heroPinned)) state.heroPinned = null;
   updateHero(state);
 }
 
@@ -388,6 +410,7 @@ async function adopt(state, opened) {
   await checkVault(state, true);
   if (!state.alive) return;
   announceNews(state);
+  announceGifts(state);
   if (!document.hidden) pulse(state, true);
 }
 
@@ -493,6 +516,8 @@ function applyPeople(state) {
   applyFaces(state);
   refreshHeroPics(state);
   syncSettings(state);
+  syncGallery(state);
+  announceGifts(state);
   pushAppState(state); // имена могли поменяться — виджет их показывает
 }
 
@@ -586,18 +611,21 @@ function syncSettings(state) {
   });
 }
 
+/** Почему не получилось сохранить: про картинку, лимит или связь. */
+function explainError(err) {
+  if (err instanceof PicTooBigError) return T.imgHuge;
+  if (err instanceof TooManyPicsError) return T.setPicsLimit(PIC_LIMIT);
+  if (!(err instanceof ApiError)) return T.errGeneric; // дело не в связи — не будем на неё наговаривать
+  const kind = linkProblem(err);
+  return kind === 'rate' ? T.errRate : kind === 'broken' ? T.brokenTitle : T.errNetwork;
+}
+
 function settingsHandlers(state) {
   const problem = (text) => {
     sound.play('nope');
     notify({ kind: 'bad', icon: '🙀', title: text });
   };
-  const explain = (err) => {
-    if (err instanceof PicTooBigError) return T.imgHuge;
-    if (err instanceof TooManyPicsError) return T.setPicsLimit(PIC_LIMIT);
-    if (!(err instanceof ApiError)) return T.errGeneric; // дело не в связи — не будем на неё наговаривать
-    const kind = linkProblem(err);
-    return kind === 'rate' ? T.errRate : kind === 'broken' ? T.brokenTitle : T.errNetwork;
-  };
+  const explain = explainError;
   /** Выполняет изменение профиля и рассказывает, чем кончилось. → получилось ли */
   const change = async (action, done) => {
     if (!state.people) {
@@ -721,6 +749,108 @@ async function pollLoop(state) {
     if (document.hidden || state.busy) continue;
     await sync(state);
   }
+}
+
+// ---------- галерея ----------
+
+/** Что показать в галерее: свои, встроенные, подарки мне и мои отправленные. */
+function galleryModel(state) {
+  const { people } = state;
+  const partnerName = nameOf(partner);
+  if (!people) return { items: [], pinned: state.heroPinned, canSend: false, partner: partnerName, mode: state.mode };
+  const muted = people.profile(me).muted ?? [];
+  const of = (pic, kind) => ({ id: pic.id, kind, when: pic.when, muted: muted.includes(pic.id), load: () => people.url(pic) });
+  return {
+    items: [
+      ...builtinHeroes.map((b) => ({ id: b.id, kind: 'builtin', when: b.when, muted: muted.includes(b.id), load: () => Promise.resolve(b.src) })),
+      ...people.profile(me).pics.map((pic) => of(pic, 'mine')),
+      ...people.giftsForMe().map((pic) => of(pic, 'gift')),
+      ...people.sentBy(me).map((pic) => of(pic, 'sent')),
+    ],
+    pinned: state.heroPinned,
+    canSend: people.canSendPic(),
+    partner: partnerName,
+    mode: state.mode,
+  };
+}
+
+function syncGallery(state) {
+  state.gallery?.update(galleryModel(state));
+}
+
+function galleryHandlers(state) {
+  const problem = (text) => {
+    sound.play('nope');
+    notify({ kind: 'bad', icon: '🙀', title: text });
+  };
+  const change = async (action, done) => {
+    if (!state.people) {
+      problem(T.setOffline);
+      return false;
+    }
+    try {
+      await action(state.people);
+    } catch (err) {
+      problem(explainError(err));
+      return false;
+    }
+    if (done) {
+      sound.play('ready');
+      notify({ kind: 'ok', icon: '✨', title: typeof done === 'function' ? done() : done });
+    }
+    return true;
+  };
+
+  return {
+    problem,
+    pin: (id) => {
+      state.heroPinned = id;
+      updateHero(state);
+      syncGallery(state);
+      sound.play('tap');
+      notify({ kind: 'ok', icon: '🖼', title: T.galPinned });
+      return true;
+    },
+    toggle: (id, muted) => change((people) => people.setMuted(id, muted), muted ? T.galMutedOn : T.galMutedOff),
+    removeMine: async (id) => {
+      const ok = await change((people) => people.removePic(id), T.galRemoved);
+      if (ok && state.heroPinned === id) state.heroPinned = null;
+      syncGallery(state);
+      return ok;
+    },
+    removeSent: async (id) => {
+      const ok = await change((people) => people.removeSent(id), T.galUnsent);
+      syncGallery(state);
+      return ok;
+    },
+    send: (image, meta) => change((people) => people.sendPic(image, meta, partner), () => T.galSentOk(nameOf(partner))),
+  };
+}
+
+/** Напарник прислал картинку: рассказываем один раз на подарок. */
+function announceGifts(state) {
+  const { people, scope } = state;
+  if (!people || !state.alive || !scope) return;
+  const gifts = people.giftsForMe();
+  const key = `gkp.gifts.${scope}.${me}`;
+  let raw = null;
+  try {
+    raw = localStorage.getItem(key);
+    localStorage.setItem(key, JSON.stringify(gifts.map((g) => g.id)));
+  } catch { /* без памяти просто не рассказываем */ }
+  if (raw === null) return; // первое знакомство с устройством — не вываливаем всё разом
+  let seen;
+  try {
+    seen = new Set(JSON.parse(raw));
+  } catch {
+    seen = new Set();
+  }
+  const fresh = gifts.filter((g) => !seen.has(g.id));
+  if (!fresh.length) return;
+  notify({ kind: 'plus', icon: '🖼', title: voice.say('gotPic'), ms: 8000 });
+  appNotify('gift', voice.say('gotPic'), T.galGiftNews(nameOf(partner)));
+  sound.play('hello');
+  if (!document.hidden) syncGallery(state);
 }
 
 // ---------- новости от напарника ----------

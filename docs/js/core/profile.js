@@ -9,6 +9,8 @@ import { openSigned, sealSigned } from './sealed.js';
 
 export const NAME_LIMIT = 20;       // длина имени
 export const PIC_LIMIT = 8;         // сколько своих картинок для диалога можно добавить
+export const SENT_LIMIT = 8;        // сколько картинок можно отправить напарнику
+export const MUTE_LIMIT = 64;       // сколько картинок можно убрать из разговора
 export const PIC_PARTS_LIMIT = 4;   // из скольких кусочков может состоять одна картинка
 /** Когда показывать картинку. Границы времени суток — в js/heroes.js. */
 export const SLOTS = ['any', 'morning', 'day', 'evening', 'night'];
@@ -18,7 +20,7 @@ const ID_RE = /^[a-z0-9]{8,32}$/;
 const REF_RE = /^[A-Za-z0-9:._-]{1,80}$/;
 
 export function emptyProfile(by) {
-  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], builtins: true };
+  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], muted: [], builtins: true };
 }
 
 /** Имя: без управляющих символов и лишних пробелов, не длиннее NAME_LIMIT. Пустая строка — «как раньше». */
@@ -30,6 +32,16 @@ export function cleanName(name) {
     .trim();
   return Array.from(text).slice(0, NAME_LIMIT).join('').trim();
 }
+
+/** Описание отправленной картинки: сама картинка + кому её подарили. → объект | null */
+export function cleanSent(item, users) {
+  const pic = cleanPic(item);
+  if (!pic || !users?.includes(item?.to) || item.to === item.by) return null;
+  return { ...pic, to: item.to };
+}
+
+// В «убрано из разговора» попадают и id картинок (bbbb1234…), и id встроенных (arisu-day…).
+const MUTE_ID_RE = /^[a-z0-9-]{8,32}$/;
 
 const isRef = (r) => (Number.isSafeInteger(r) && r > 0) || (typeof r === 'string' && REF_RE.test(r));
 const clampPercent = (n) => Math.min(100, Math.max(0, Math.round(Number(n))));
@@ -63,6 +75,19 @@ export function validateProfile(raw, user) {
     seen.add(pic.id);
     pics.push(pic);
   }
+  // подарки напарнику: лежат в профиле отправителя (он их подписывает), кусочки — в альбоме
+  const sent = [];
+  for (const item of Array.isArray(raw.sent) ? raw.sent : []) {
+    const pic = cleanSent({ ...item, by: user }, USERS_OF(user));
+    if (!pic || seen.has(pic.id) || sent.length >= SENT_LIMIT) continue;
+    seen.add(pic.id);
+    sent.push(pic);
+  }
+  // «убрано из разговора»: свои, встроенные и подаренные картинки можно выключить, не удаляя
+  const muted = [];
+  for (const id of Array.isArray(raw.muted) ? raw.muted : []) {
+    if (typeof id === 'string' && MUTE_ID_RE.test(id) && !muted.includes(id) && muted.length < MUTE_LIMIT) muted.push(id);
+  }
   return {
     v: 1,
     by: user,
@@ -70,9 +95,14 @@ export function validateProfile(raw, user) {
     name: cleanName(raw.name),
     avatar: cleanPic(raw.avatar),
     pics,
+    sent,
+    muted,
     builtins: raw.builtins !== false,
   };
 }
+
+/** Кому котик может подарить картинку: только напарнику. */
+const USERS_OF = (user) => (user === 'murk' ? ['rere'] : ['murk']);
 
 export function sealProfile(dataKey, signKey, profile) {
   return sealSigned(dataKey, signKey, 'profile', profile.by, profile);

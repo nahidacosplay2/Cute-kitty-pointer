@@ -18,6 +18,13 @@ export function fitsSlot(pic, slot) {
   return when === slot;
 }
 
+/** Убирает картинки, которые котик выключил в галерее («убрать из разговора»). */
+export function withoutMuted(pics, muted) {
+  if (!muted?.length) return pics;
+  const off = new Set(muted);
+  return pics.filter((pic) => !off.has(pic.id));
+}
+
 /** Картинки для этого времени суток. Если ни одна не подходит — показываем любые, лишь бы не пусто. */
 export function candidatesFor(pics, slot) {
   const fit = pics.filter((pic) => fitsSlot(pic, slot));

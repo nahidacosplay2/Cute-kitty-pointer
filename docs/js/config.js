@@ -66,11 +66,11 @@ export const PROFILES = {
     // Картинки для окошка с репликами. when — в какое время суток показывать (пусто = всегда),
     // focus — точка в процентах, которая должна остаться в кадре (обычно лицо).
     heroes: [
-      { src: 'assets/img/arisu-hero.webp', width: 736, height: 1308, focus: [50, 8], when: ['evening', 'night'] },
-      { src: 'assets/img/arisu-day.webp', width: 749, height: 768, focus: [55, 46], when: ['morning', 'day'] },
-      { src: 'assets/img/arisu-smile.webp', width: 794, height: 720, focus: [47, 50], when: ['day', 'evening'] },
-      { src: 'assets/img/arisu-night.webp', width: 846, height: 744, focus: [62, 30], when: ['evening', 'night'] },
-      { src: 'assets/img/arisu-sleepy.webp', width: 900, height: 997, focus: [42, 52], when: ['night', 'morning'] },
+      { id: 'arisu-hero', src: 'assets/img/arisu-hero.webp', width: 736, height: 1308, focus: [50, 8], when: ['evening', 'night'] },
+      { id: 'arisu-day', src: 'assets/img/arisu-day.webp', width: 749, height: 768, focus: [55, 46], when: ['morning', 'day'] },
+      { id: 'arisu-smile', src: 'assets/img/arisu-smile.webp', width: 794, height: 720, focus: [47, 50], when: ['day', 'evening'] },
+      { id: 'arisu-night', src: 'assets/img/arisu-night.webp', width: 846, height: 744, focus: [62, 30], when: ['evening', 'night'] },
+      { id: 'arisu-sleepy', src: 'assets/img/arisu-sleepy.webp', width: 900, height: 997, focus: [42, 52], when: ['night', 'morning'] },
     ],
     // цвета салюта и фоновых искорок
     sparkle: ['#ffffff', '#9df4ff', '#63e6ff', '#7aa8ff', '#c9e5fb'],
@@ -87,9 +87,9 @@ export const PROFILES = {
     halo: { src: 'assets/img/halo-ibuki.webp', width: 222, height: 302 },
     // cutout: true — персонаж вырезан по контуру (без фона), остальные картинки — «фотокарточки»
     heroes: [
-      { src: 'assets/img/ibuki-hero.webp', width: 900, height: 1044, cutout: true },
-      { src: 'assets/img/ibuki-meadow.webp', width: 900, height: 840, focus: [42, 46], when: ['morning', 'day'] },
-      { src: 'assets/img/ibuki-beach.webp', width: 706, height: 600, focus: [50, 50], when: ['day'] },
+      { id: 'ibuki-hero', src: 'assets/img/ibuki-hero.webp', width: 900, height: 1044, cutout: true },
+      { id: 'ibuki-meadow', src: 'assets/img/ibuki-meadow.webp', width: 900, height: 840, focus: [42, 46], when: ['morning', 'day'] },
+      { id: 'ibuki-beach', src: 'assets/img/ibuki-beach.webp', width: 706, height: 600, focus: [50, 50], when: ['day'] },
     ],
     sparkle: ['#ffffff', '#ffd23a', '#ffb216', '#ff8a5c', '#ff6b6b'],
     wave: 'triangle',
