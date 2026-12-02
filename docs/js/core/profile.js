@@ -11,6 +11,7 @@ export const NAME_LIMIT = 20;       // длина имени
 export const PIC_LIMIT = 8;         // сколько своих картинок для диалога можно добавить
 export const SENT_LIMIT = 8;        // сколько картинок можно отправить напарнику
 export const MUTE_LIMIT = 64;       // сколько картинок можно убрать из разговора
+export const GONE_LIMIT = 64;       // сколько подарков можно удалить у себя
 export const PIC_PARTS_LIMIT = 4;   // из скольких кусочков может состоять одна картинка
 /** Когда показывать картинку. Границы времени суток — в js/heroes.js. */
 export const SLOTS = ['any', 'morning', 'day', 'evening', 'night'];
@@ -20,7 +21,7 @@ const ID_RE = /^[a-z0-9]{8,32}$/;
 const REF_RE = /^[A-Za-z0-9:._-]{1,80}$/;
 
 export function emptyProfile(by) {
-  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], muted: [], builtins: true };
+  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], muted: [], gone: [], builtins: true };
 }
 
 /** Имя: без управляющих символов и лишних пробелов, не длиннее NAME_LIMIT. Пустая строка — «как раньше». */
@@ -88,6 +89,12 @@ export function validateProfile(raw, user) {
   for (const id of Array.isArray(raw.muted) ? raw.muted : []) {
     if (typeof id === 'string' && MUTE_ID_RE.test(id) && !muted.includes(id) && muted.length < MUTE_LIMIT) muted.push(id);
   }
+  // удалённые подарки: получатель стирает их у себя (и кусочки из альбома), а отправитель
+  // видит это и убирает подарок из своей галереи — описание лежит в чужом подписанном профиле
+  const gone = [];
+  for (const id of Array.isArray(raw.gone) ? raw.gone : []) {
+    if (typeof id === 'string' && ID_RE.test(id) && !gone.includes(id) && gone.length < GONE_LIMIT) gone.push(id);
+  }
   return {
     v: 1,
     by: user,
@@ -97,6 +104,7 @@ export function validateProfile(raw, user) {
     pics,
     sent,
     muted,
+    gone,
     builtins: raw.builtins !== false,
   };
 }

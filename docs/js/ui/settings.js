@@ -222,7 +222,7 @@ export function settingsSheet({ me, on, picBytes, minPassword = 6 }) {
     subview?.destroy();
     subview = null;
     title.textContent = T.settings;
-    if (!main.isConnected) {
+    if (body.firstElementChild !== main) {
       refreshFaces(main); // пока главный вид был убран со странички, аватарка могла смениться
       clear(body).append(main);
     }

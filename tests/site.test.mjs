@@ -433,8 +433,28 @@ test('подарок: картинка доезжает до напарника 
   await b.refresh();
   assert.equal(withoutMuted(b.people.giftsForMe(), b.people.profile('rere').muted).length, 1);
 
+  // получатель может стереть подарок совсем: у него пропадает, и у отправителя тоже
+  await b.people.deleteGift(sent.id);
+  await b.refresh();
+  await a.refresh();
+  assert.equal(b.people.giftsForMe().length, 0);
+  assert.equal(a.people.sentBy('murk').length, 0);   // отметка «gone» в профиле получателя
+  assert.ok(a.people.canSendPic());                   // место под новый подарок освободилось
+  // и кусочков в альбоме не осталось
+  assert.equal(albumParts(w).filter((part) => part.body.includes(sent.id)).length, 0);
+
+  // новый подарок после удалённого доезжает как обычно
+  const again = await a.people.sendPic(picture(randomBytes(2500)), { w: 60, h: 60 }, 'rere');
+  await a.refresh();
+  await b.refresh();
+  assert.deepEqual(b.people.giftsForMe().map((p) => p.id), [again.id]);
+  // отметка о стёртом подарке держится до первого сохранения профиля и ничему не мешает
+  await b.people.setMuted(again.id, false);
+  await b.refresh();
+  assert.deepEqual(b.people.goneOf('rere'), []);
+
   // забрать подарок обратно — и у напарника он пропадает
-  await a.people.removeSent(sent.id);
+  await a.people.removeSent(again.id);
   await a.refresh();
   await b.refresh();
   assert.equal(b.people.giftsForMe().length, 0);
@@ -455,6 +475,38 @@ test('подарков не больше SENT_LIMIT, чужой «to» не пр
   assert.ok(a.people.sentBy('murk').every((p) => p.to === 'rere'));
 });
 
+test('стёртый подарок: отправитель сам убирает описание и освобождает место', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  const b = device(w, 'rere');
+  const gifts = [];
+  for (let i = 0; i < SENT_LIMIT; i += 1) {
+    gifts.push(await a.people.sendPic(picture(randomBytes(700)), { w: 30, h: 30 }, 'rere'));
+  }
+  await a.refresh();
+  assert.equal(a.people.canSendPic(), false);
+  await b.refresh();
+  assert.equal(b.people.giftsForMe().length, SENT_LIMIT);
+
+  // получатель стирает один подарок
+  await b.people.deleteGift(gifts[0].id);
+  await b.refresh();
+  await a.refresh();
+
+  // у получателя его нет, у отправителя описание тоже ушло (не только спрятано)
+  assert.equal(b.people.giftsForMe().length, SENT_LIMIT - 1);
+  assert.equal(a.people.profile('murk').sent.length, SENT_LIMIT - 1);
+  assert.ok(a.people.profile('murk').sent.every((p) => p.id !== gifts[0].id));
+  assert.equal(albumParts(w).filter((part) => part.body.includes(gifts[0].id)).length, 0);
+
+  // место освободилось — можно дарить снова, и напарник подарок увидит
+  assert.equal(a.people.canSendPic(), true);
+  const fresh = await a.people.sendPic(picture(randomBytes(700)), { w: 30, h: 30 }, 'rere');
+  await a.refresh();
+  await b.refresh();
+  assert.ok(b.people.giftsForMe().some((p) => p.id === fresh.id));
+});
+
 test('профиль: sent и muted переживают шифрование и чистятся от мусора', async () => {
   const raw = {
     v: 1, by: 'murk', seq: 4, name: 'Тучка', avatar: null, builtins: true,
@@ -466,6 +518,7 @@ test('профиль: sent и muted переживают шифрование и
       { id: 'cccccccc33', refs: [1], sha: 'q'.repeat(43), type: 'image/webp', w: 10, h: 10, to: 'rere' },
     ],
     muted: ['aaaaaaaa11', 'arisu-day', 'НЕ-ID', 'aaaaaaaa11'],
+    gone: ['cccccccc33', 'cccccccc33', 'плохой id', 'x'.repeat(80), 'dddddddd44'],
   };
   // sha должен быть base64url-строкой из 43 символов: берём честный отпечаток
   const sha = await sha256(randomBytes(16));
@@ -474,8 +527,10 @@ test('профиль: sent и muted переживают шифрование и
   assert.equal(clean.sent.length, 2);              // дубль и «себе» отброшены
   assert.deepEqual(clean.sent.map((p) => p.to), ['rere', 'rere']);
   assert.deepEqual(clean.muted, ['aaaaaaaa11', 'arisu-day']);
+  assert.deepEqual(clean.gone, ['cccccccc33', 'dddddddd44']); // дубли и мусор отброшены
   const blob = await sealProfile(keys.dataKey, users.murk.signKey, clean);
   const opened = await openProfile(keys.dataKey, verifyKeys.murk, 'murk', blob);
   assert.deepEqual(opened.muted, clean.muted);
+  assert.deepEqual(opened.gone, clean.gone);
   assert.equal(opened.sent.length, 2);
 });

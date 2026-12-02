@@ -8,7 +8,7 @@ import { PROFILES } from './config.js';
 import { USERS } from './core/ledger.js';
 import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from './core/media.js';
 import {
-  MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LIMIT, cleanName, cleanPic, cleanSent, emptyProfile, openProfile, sealProfile,
+  GONE_LIMIT, MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LIMIT, cleanName, cleanPic, cleanSent, emptyProfile, openProfile, sealProfile,
 } from './core/profile.js';
 import { parsePicKey, picKey } from './core/vault-format.js';
 
@@ -41,6 +41,9 @@ export class People {
 
   /** очередь изменений моего профиля: каждое следующее ждёт, пока сохранится предыдущее */
   #saving = Promise.resolve();
+
+  /** подарки, которые напарник стёр и чьё описание мы уже убрали из своего профиля */
+  #purged = new Set();
 
   /**
    * @param me, signKey, verifyKeys, dataKey — кто вошёл и его ключи
@@ -121,7 +124,29 @@ export class People {
         } catch { /* нет связи — вернём в следующий раз */ }
       }
     }
+    // напарник стёр подарок: убираем его описание и из своего профиля, чтобы не висело в галерее
+    try {
+      await this.#purgeDeletedGifts();
+    } catch { /* нет связи — попробуем при следующем снимке */ }
     if (changed && this.#alive) this.onChange();
+  }
+
+  /**
+   * Подарок, который получатель удалил, больше не показываем ни ему, ни отправителю:
+   * описание уходит из подписанного профиля отправителя, а кусочки — из альбома.
+   */
+  #purgeDeletedGifts() {
+    const gone = this.goneOf(this.#partnerOf(this.me));
+    if (!gone.length || !this.#alive) return Promise.resolve();
+    const stale = (this.profile(this.me).sent ?? []).filter((pic) => gone.includes(pic.id) && !this.#purged.has(pic.id));
+    if (!stale.length) return Promise.resolve();
+    for (const pic of stale) this.#purged.add(pic.id);
+    return this.#save((p) => { p.sent = (p.sent ?? []).filter((it) => !this.#purged.has(it.id)); })
+      .then(() => { for (const pic of stale) this.#discard(pic); })
+      .catch((err) => {
+        for (const pic of stale) this.#purged.delete(pic.id); // не вышло — повторим в следующий раз
+        throw err;
+      });
   }
 
   // ---------- картинки ----------
@@ -201,6 +226,7 @@ export class People {
     const mine = this.#state[this.me];
     const draft = structuredClone(mine.profile);
     change(draft);
+    this.#tidy(draft);
     draft.seq = mine.profile.seq + 1;
     const blob = await sealProfile(this.dataKey, this.signKey, draft);
     const profile = await this.#tryOpen(this.me, blob);
@@ -209,6 +235,18 @@ export class People {
     this.#adopt(this.me, { profile, ref, blob });
     if (this.#alive) this.onChange();
     return profile;
+  }
+
+  /**
+   * Причесывает черновик перед подписью: отметки об удалённых подарках держим, только пока
+   * напарник показывает сам подарок (забрал обратно — отметка больше не нужна).
+   * Если профиль напарника ещё не загрузился, ничего не выбрасываем.
+   */
+  #tidy(draft) {
+    if (!Array.isArray(draft.gone) || !draft.gone.length) return;
+    const listed = (this.profile(this.#partnerOf(this.me)).sent ?? []).map((pic) => pic.id);
+    if (!listed.length) return;
+    draft.gone = draft.gone.filter((id) => listed.includes(id));
   }
 
   setName(name) {
@@ -241,19 +279,44 @@ export class People {
 
   // ---------- подарки: картинки, присланные друг другу ----------
 
+  /** Напарник `user`. */
+  #partnerOf(user) {
+    return USERS.find((it) => it !== user);
+  }
+
+  /** Подарки, которые получатель уже стёр у себя: их не показываем и место под них свободно. */
+  goneOf(user) {
+    return this.profile(user).gone ?? [];
+  }
+
   /** Картинки, которые `user` отправил напарнику (лежат в его профиле, подписаны им). */
   sentBy(user) {
-    return this.profile(user).sent ?? [];
+    const gone = new Set(this.goneOf(this.#partnerOf(user)));
+    return (this.profile(user).sent ?? []).filter((pic) => !gone.has(pic.id));
   }
 
   /** Подарки мне: чужие отправленные картинки с моим именем в поле `to`. */
   giftsForMe() {
-    const partner = USERS.find((user) => user !== this.me);
-    return this.sentBy(partner).filter((pic) => pic.to === this.me);
+    return this.sentBy(this.#partnerOf(this.me)).filter((pic) => pic.to === this.me);
   }
 
   canSendPic() {
     return this.sentBy(this.me).length < SENT_LIMIT;
+  }
+
+  /**
+   * Удалить подарок, присланный напарником: сначала отметка «стёрто» в моём подписанном профиле
+   * (напарник увидит её и уберёт подарок из своей галереи), затем сами кусочки из альбома.
+   * Порядок важен: если кусочки удалить первыми, а профиль не сохранится, подарок «воскреснет» битым.
+   */
+  async deleteGift(id) {
+    const pic = this.giftsForMe().find((p) => p.id === id);
+    await this.#save((p) => {
+      const gone = (p.gone ?? []).filter((it) => it !== id);
+      if (gone.length < GONE_LIMIT) gone.push(id);
+      p.gone = gone;
+    });
+    this.#discard(pic);
   }
 
   /** Отправляет картинку напарнику: кусочки в альбом, описание — в мой подписанный профиль. */

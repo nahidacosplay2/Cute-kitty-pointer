@@ -3,6 +3,7 @@
 // или отправить новую напарнику. Сами картинки зашифрованы в альбоме (см. core/media.js):
 // без секретного слова не посмотреть даже кусочки.
 
+import { PIC_LIMIT } from '../core/profile.js';
 import { T } from '../text.js';
 import { createFocusTool } from './focustool.js';
 import { clear, h, svg } from './dom.js';
@@ -22,14 +23,16 @@ const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
  * @param picBytes  предел размера одной картинки в байтах
  */
 export function gallerySheet({ me, on, picBytes }) {
-  let model = { items: [], pinned: null, canSend: true, partner: '', mode: 'demo' };
+  let model = { items: [], pinned: null, canSend: true, canAdd: true, partner: '', mode: 'demo' };
   let subview = null;
 
   const body = h('div', { class: 'settings__body' });
   const title = h('h2', { class: 'settings__title', id: 'gallery-title' }, T.galTitle);
   const closeBtn = h('button', { class: 'icon-btn settings__close', type: 'button', 'aria-label': T.close, title: T.close }, svg(ICONS.cross));
+  const addBtn = h('button', { class: 'btn btn--sm', type: 'button' }, svg(ICONS.plus), T.galAddMine);
   const sendBtn = h('button', { class: 'btn btn--sm', type: 'button' }, svg(ICONS.image), T.galSend);
-  const head = h('header', { class: 'settings__head' }, title, h('div', { class: 'gal__head-actions' }, sendBtn, closeBtn));
+  const actions = h('div', { class: 'gal__head-actions' }, addBtn, sendBtn, closeBtn);
+  const head = h('header', { class: 'settings__head' }, title, actions);
   const card = h('div', { class: 'sheet__card settings__card' }, head, body);
   const dialog = h('dialog', { class: 'sheet settings gallery', 'aria-labelledby': 'gallery-title' }, card);
 
@@ -42,35 +45,52 @@ export function gallerySheet({ me, on, picBytes }) {
   const lead = h('p', { class: 'settings__lead' });
   const main = h('div', { class: 'settings__main' }, lead, grid, note);
 
-  // ------------------------------------------------------------ отправка подарка
-  const file = h('input', { class: 'sr-only', type: 'file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true' });
-  sendBtn.addEventListener('click', () => {
-    if (!model.canSend) {
-      on.problem(T.galLimit);
-      return;
-    }
-    file.click();
-  });
-  file.addEventListener('change', async () => {
-    const chosen = file.files?.[0];
-    file.value = '';
-    if (!chosen) return;
-    const before = [...sendBtn.childNodes];
-    sendBtn.disabled = true;
-    clear(sendBtn).append(spinner(), T.imgLoading);
-    let picture = null;
-    try {
-      picture = await readImage(chosen);
-    } catch (err) {
-      on.problem(err instanceof ImageError && err.code === 'huge' ? T.imgHuge : T.imgBad);
-    } finally {
-      sendBtn.disabled = false;
-      clear(sendBtn).append(...before);
-    }
-    if (picture) showFocus(picture);
-  });
+  // -------------------------------------------------- выбор картинки: себе или напарнику
+  /** Кнопка + скрытый input[type=file]: читает картинку и передаёт её дальше. */
+  function picker(button, { blocked, onPicked }) {
+    const input = h('input', { class: 'sr-only', type: 'file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true' });
+    button.addEventListener('click', () => {
+      const why = blocked();
+      if (why) {
+        on.problem(why);
+        return;
+      }
+      input.click();
+    });
+    input.addEventListener('change', async () => {
+      const chosen = input.files?.[0];
+      input.value = '';
+      if (!chosen) return;
+      const before = [...button.childNodes];
+      button.disabled = true;
+      clear(button).append(spinner(), T.imgLoading);
+      let picture = null;
+      try {
+        picture = await readImage(chosen);
+      } catch (err) {
+        on.problem(err instanceof ImageError && err.code === 'huge' ? T.imgHuge : T.imgBad);
+      } finally {
+        button.disabled = false;
+        clear(button).append(...before);
+      }
+      if (picture) onPicked(picture);
+    });
+    return input;
+  }
 
-  function showFocus(picture) {
+  const fileMine = picker(addBtn, {
+    blocked: () => (model.canAdd ? null : T.galPicsLimit(PIC_LIMIT)),
+    onPicked: (picture) => showFocus(picture, 'add'),
+  });
+  const fileSend = picker(sendBtn, {
+    blocked: () => (model.canSend ? null : T.galLimit),
+    onPicked: (picture) => showFocus(picture, 'send'),
+  });
+  // оба input живут внутри главного вида — тогда возврат из «где главное» ничего не теряет
+  main.append(fileMine, fileSend);
+
+  /** Инструмент «где главное» + время суток; mode: 'add' (себе) или 'send' (подарок напарнику). */
+  function showFocus(picture, mode) {
     const tool = createFocusTool({
       picture,
       size: Math.max(180, Math.min(300, (card.clientWidth || 340) - 48)),
@@ -78,21 +98,22 @@ export function gallerySheet({ me, on, picBytes }) {
       onDone: async (when, focus) => {
         try {
           const { blob, width, height } = await compress(drawFitted(picture, PIC_MAX[0], PIC_MAX[1]), picBytes);
-          return await on.send(blob, { w: width, h: height, when, focus });
+          const meta = { w: width, h: height, when, focus };
+          return mode === 'add' ? await on.addMine(blob, meta) : await on.send(blob, meta);
         } catch (err) {
           on.problem(err instanceof ImageError && err.code === 'huge' ? T.imgHuge : T.imgBad);
           return false;
         }
       },
     });
-    enterSubview(T.galSendTitle(model.partner), tool.el, tool.destroy);
+    enterSubview(mode === 'add' ? T.galAddMineTitle : T.galSendTitle(model.partner), tool.el, tool.destroy);
   }
 
   function enterSubview(heading, content, destroy) {
     subview?.destroy();
     subview = { destroy };
     title.textContent = heading;
-    sendBtn.hidden = true;
+    actions.hidden = true;
     clear(body).append(content);
     body.scrollTop = 0;
   }
@@ -101,8 +122,8 @@ export function gallerySheet({ me, on, picBytes }) {
     subview?.destroy();
     subview = null;
     title.textContent = T.galTitle;
-    sendBtn.hidden = false;
-    if (!main.isConnected) {
+    actions.hidden = false;
+    if (body.firstElementChild !== main) {
       clear(body).append(main);
     }
   }
@@ -110,7 +131,7 @@ export function gallerySheet({ me, on, picBytes }) {
   // ------------------------------------------------------------ сетка картинок
   let shown = null;
   function render() {
-    const signature = JSON.stringify([model.items.map((it) => [it.id, it.kind, it.muted]), model.pinned, model.canSend]);
+    const signature = JSON.stringify([model.items.map((it) => [it.id, it.kind, it.muted]), model.pinned, model.canSend, model.canAdd]);
     if (signature === shown) return;
     shown = signature;
     clear(grid);
@@ -148,12 +169,10 @@ export function gallerySheet({ me, on, picBytes }) {
       mute.addEventListener('click', () => on.toggle(item.id, !item.muted));
       tools.append(mute);
     }
-    if (item.kind === 'mine' || item.kind === 'sent') {
-      const del = h('button', {
-        class: 'icon-btn gal__del', type: 'button',
-        title: item.kind === 'sent' ? T.galUnsend : T.galRemove,
-        'aria-label': item.kind === 'sent' ? T.galUnsend : T.galRemove,
-      }, svg(ICONS.trash));
+    // удалить можно всё, кроме встроенных картинок (их можно только убрать из разговора)
+    if (item.kind !== 'builtin') {
+      const label = item.kind === 'sent' ? T.galUnsend : item.kind === 'gift' ? T.galGiftDelete : T.galRemove;
+      const del = h('button', { class: 'icon-btn gal__del', type: 'button', title: label, 'aria-label': label }, svg(ICONS.trash));
       let armed = 0;
       del.addEventListener('click', () => {
         // первый клик — «точно?», второй (пока корзинка «взведена») — удаляем
@@ -164,6 +183,7 @@ export function gallerySheet({ me, on, picBytes }) {
           return;
         }
         if (item.kind === 'sent') on.removeSent(item.id);
+        else if (item.kind === 'gift') on.removeGift(item.id);
         else on.removeMine(item.id);
       });
       tools.append(del);
@@ -179,7 +199,7 @@ export function gallerySheet({ me, on, picBytes }) {
     return T.galBadgeSent(model.partner);
   }
 
-  clear(body).append(main, file);
+  clear(body).append(main);
 
   return {
     dialog,

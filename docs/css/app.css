@@ -772,7 +772,12 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 /* ==========================================================================
    Галерея картинок окошка реплик: свои, встроенные, подарки туда-обратно
    ========================================================================== */
-.gal__head-actions { display: flex; align-items: center; gap: 8px; }
+.gal__head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.gal__head-actions .btn { white-space: nowrap; }
+@media (max-width: 420px) {
+  .gal__head-actions { gap: 6px; }
+  .gal__head-actions .btn { padding-inline: 10px; font-size: .78rem; }
+}
 .gal {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
