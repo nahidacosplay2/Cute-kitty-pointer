@@ -371,8 +371,9 @@ button.chip:active { transform: scale(.94); }
   width: var(--size); height: var(--size);
   flex: none;
 }
-.avatar[data-who='murk'] { --ring-a: var(--murk-a); --ring-b: var(--murk-b); --halo: #b9fff0; }
-.avatar[data-who='rere'] { --ring-a: var(--rere-a); --ring-b: var(--rere-b); --halo: #ffd43b; }
+/* у каждой — свой нимб: у Арис квадратики, у Ибуки колечко с лучами (настоящие, из игры) */
+.avatar[data-who='murk'] { --ring-a: var(--murk-a); --ring-b: var(--murk-b); --halo: #8ff5dc; --halo-w: .74; --halo-up: -.4; --halo-tilt: -7deg; }
+.avatar[data-who='rere'] { --ring-a: var(--rere-a); --ring-b: var(--rere-b); --halo: #ffb44a; --halo-w: .6; --halo-up: -.5; --halo-tilt: 6deg; }
 .avatar__ring {
   position: absolute; inset: 0;
   border-radius: 50%;
@@ -387,20 +388,22 @@ button.chip:active { transform: scale(.94); }
   background: #fff;
   border: calc(var(--size) * .035) solid #fff;
 }
+/* нимб парит над головой: картинка «сплющена», будто мы смотрим на него чуть сбоку */
 .avatar__halo {
   position: absolute;
-  left: 50%; top: calc(var(--size) * -.36);
-  width: calc(var(--size) * .92);
-  transform: translateX(-50%);
-  color: var(--halo);
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--halo) 80%, transparent));
+  z-index: 1;
+  left: 50%; top: calc(var(--size) * var(--halo-up, -.4));
+  width: calc(var(--size) * var(--halo-w, .7));
+  height: auto;
+  max-width: none;
+  transform: translateX(-50%) rotate(var(--halo-tilt, 0deg)) scaleY(.58);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--halo) 75%, transparent));
   animation: halo-float 4.5s ease-in-out infinite;
   pointer-events: none;
 }
-.avatar__halo svg { width: 100%; height: auto; overflow: visible; }
 @keyframes halo-float {
-  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-3deg); }
-  50% { transform: translateX(-50%) translateY(-7%) rotate(3deg); }
+  0%, 100% { transform: translateX(-50%) rotate(var(--halo-tilt, 0deg)) scaleY(.58); }
+  50% { transform: translateX(-50%) translateY(-7%) rotate(calc(var(--halo-tilt, 0deg) * -.6)) scaleY(.62); }
 }
 .avatar--md { --size: 64px; }
 .avatar--lg { --size: 96px; }
@@ -450,6 +453,8 @@ button.chip:active { transform: scale(.94); }
 /* ---------- диалог ---------- */
 .sheet {
   width: min(94vw, 440px);
+  /* fallback для браузеров без dvh (старые WebView): следующая строка перезапишет */
+  max-height: min(92vh, 760px);
   max-height: min(92dvh, 760px);
   margin: auto;
   padding: 0;

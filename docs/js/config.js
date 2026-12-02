@@ -28,6 +28,13 @@ export const CONFIG = {
   // (то есть на весь домашний Wi-Fi), поэтому не частим. Когда котик сам вернулся
   // на вкладку, проверяем охотнее — но не чаще, чем раз в пятую часть этого срока.
   probeMs: devNumber('probe', 5 * 60 * 1000),
+
+  // Как часто, пока страничка открыта, обновлять отметку «я в сети». Напарник считает котика
+  // ушедшим, если отметка не обновлялась дольше двух таких сроков (плюс запас на связь).
+  pulseMs: devNumber('pulse', 90_000),
+
+  // Как часто менять картинку в окошке с репликами.
+  heroMs: devNumber('hero', 10 * 60 * 1000),
 };
 
 /** Корень сайта (папка, где лежит index.html), со слэшем на конце. */
@@ -55,7 +62,16 @@ export const PROFILES = {
     character: 'Арис',
     face: 'assets/img/arisu-face.webp',
     faceSad: 'assets/img/arisu-serious.webp',
-    hero: { src: 'assets/img/arisu-hero.webp', width: 736, height: 1308 },
+    halo: { src: 'assets/img/halo-arisu.webp', width: 310, height: 293 },
+    // Картинки для окошка с репликами. when — в какое время суток показывать (пусто = всегда),
+    // focus — точка в процентах, которая должна остаться в кадре (обычно лицо).
+    heroes: [
+      { src: 'assets/img/arisu-hero.webp', width: 736, height: 1308, focus: [50, 8], when: ['evening', 'night'] },
+      { src: 'assets/img/arisu-day.webp', width: 749, height: 768, focus: [55, 46], when: ['morning', 'day'] },
+      { src: 'assets/img/arisu-smile.webp', width: 794, height: 720, focus: [47, 50], when: ['day', 'evening'] },
+      { src: 'assets/img/arisu-night.webp', width: 846, height: 744, focus: [62, 30], when: ['evening', 'night'] },
+      { src: 'assets/img/arisu-sleepy.webp', width: 900, height: 997, focus: [42, 52], when: ['night', 'morning'] },
+    ],
     // цвета салюта и фоновых искорок
     sparkle: ['#ffffff', '#9df4ff', '#63e6ff', '#7aa8ff', '#c9e5fb'],
     wave: 'square',       // звуки как в 8-битной игре
@@ -68,7 +84,13 @@ export const PROFILES = {
     character: 'Ибуки',
     face: 'assets/img/ibuki-face.webp',
     faceSad: 'assets/img/ibuki-shy.webp',
-    hero: { src: 'assets/img/ibuki-hero.webp', width: 900, height: 1044 },
+    halo: { src: 'assets/img/halo-ibuki.webp', width: 222, height: 302 },
+    // cutout: true — персонаж вырезан по контуру (без фона), остальные картинки — «фотокарточки»
+    heroes: [
+      { src: 'assets/img/ibuki-hero.webp', width: 900, height: 1044, cutout: true },
+      { src: 'assets/img/ibuki-meadow.webp', width: 900, height: 840, focus: [42, 46], when: ['morning', 'day'] },
+      { src: 'assets/img/ibuki-beach.webp', width: 706, height: 600, focus: [50, 50], when: ['day'] },
+    ],
     sparkle: ['#ffffff', '#ffd23a', '#ffb216', '#ff8a5c', '#ff6b6b'],
     wave: 'triangle',
     rankStyle: 'emoji',
@@ -82,3 +104,9 @@ export const STICKERS = {
 };
 
 export const asset = (path) => new URL(path, SITE_BASE).href;
+
+/** Ссылка на приложение для Android: файл из последней записи в разделе Releases. */
+export const apkUrl = () => `https://github.com/${detectRepo()}/releases/latest/download/good-kitty-points.apk`;
+
+/** Сайт открыт внутри приложения для Android? (приложение дописывает это слово к названию браузера) */
+export const insideApp = () => /GoodKittyApp\//.test(globalThis.navigator?.userAgent ?? '');

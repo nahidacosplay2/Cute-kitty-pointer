@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Good Kitty Points</string>
+    <!-- Адрес сайта (site_url) подставляет tools/build-apk.sh при сборке. -->
+    <string name="offline_title">Мяу… нет связи</string>
+    <string name="offline_text">Котик не смог открыть сайт. Проверь интернет — как только связь вернётся, всё откроется само.</string>
+    <string name="offline_retry">Попробовать ещё раз</string>
+</resources>

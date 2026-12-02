@@ -16,11 +16,12 @@ export const ICONS = {
   lock: `<svg viewBox="0 0 24 24" ${stroke}><rect x="5" y="10.500" width="14" height="10" rx="3"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/></svg>`,
   arrow: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="M13.500 6l6 6-6 6"/></svg>`,
   heart: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.200c-.4 0-.8-.1-1.100-.4C6.300 17.200 2.500 13.900 2.500 9.400 2.500 6.300 4.900 4 7.800 4c1.700 0 3.200.8 4.200 2.100C13 4.800 14.500 4 16.200 4c2.900 0 5.300 2.300 5.300 5.400 0 4.500-3.800 7.800-8.400 11.400-.3.300-.7.400-1.100.4Z"/></svg>`,
+  gear: `<svg viewBox="0 0 24 24" ${stroke}><path d="M9.6 5.2 L10.2 2.6 L13.8 2.6 L14.4 5.2 L15.1 5.5 L17.4 4.1 L19.9 6.6 L18.5 8.9 L18.8 9.6 L21.4 10.2 L21.4 13.8 L18.8 14.4 L18.5 15.1 L19.9 17.4 L17.4 19.9 L15.1 18.5 L14.4 18.8 L13.8 21.4 L10.2 21.4 L9.6 18.8 L8.9 18.5 L6.6 19.9 L4.1 17.4 L5.5 15.1 L5.2 14.4 L2.6 13.8 L2.6 10.2 L5.2 9.6 L5.5 8.9 L4.1 6.6 L6.6 4.1 L8.9 5.5Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  cross: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  image: `<svg viewBox="0 0 24 24" ${stroke}><rect x="3" y="4.500" width="18" height="15" rx="3"/><circle cx="8.500" cy="10" r="1.700"/><path d="M4 17l4.500-4.500 3.500 3.500 3-3 5 5"/></svg>`,
+  key: `<svg viewBox="0 0 24 24" ${stroke}><circle cx="8" cy="15" r="4.500"/><path d="M11.300 11.700 20 3"/><path d="M16 7l3 3"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" ${stroke}><path d="M12 4v11"/><path d="M7.500 11l4.500 4.500 4.500-4.500"/><path d="M5 19.500h14"/></svg>`,
+  trash: `<svg viewBox="0 0 24 24" ${stroke}><path d="M4.500 7h15"/><path d="M9.500 7V4.500h5V7"/><path d="M6.500 7l1 12.500h9l1-12.500"/></svg>`,
   external: `<svg viewBox="0 0 24 24" ${stroke}><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
-};
-
-// Нимбы. У Арис он прямоугольный и светло-голубой, у Ибуки — жёлтое колечко с зубчиками.
-export const HALOS = {
-  murk: `<svg viewBox="0 0 100 46" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="M5 25 54 6l41 13-49 21Z" stroke-width="5"/><path d="M31 24.500 53 16l19 6-22 9.500Z" stroke-width="3.400" opacity=".85"/></svg>`,
-  rere: `<svg viewBox="0 0 100 46" fill="none" stroke="currentColor" stroke-linejoin="round"><ellipse cx="50" cy="29" rx="41" ry="12" stroke-width="5.500"/><path d="M15 21 9 6l15 9ZM44 16l5-14 7 13ZM78 17l13-9-3 16Z" fill="currentColor" stroke-width="2"/></svg>`,
 };

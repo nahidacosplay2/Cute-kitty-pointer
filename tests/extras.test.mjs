@@ -1,0 +1,399 @@
+// Профили, картинки, «я в сети» и смена пароля на сайте — на игрушечном GitHub (tests/mock-github.mjs).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { importVerifyKey, randomBytes, fromB64u, signBytes, verifyBytes } from '../docs/js/core/crypto.js';
+import {
+  ApiError, GitHubAlbum, GitHubApi, GitHubStore, publishEnvelope, readVault,
+} from '../docs/js/core/github.js';
+import {
+  WrongPasswordError, buildAuthConfig, buildEnvelope, deriveAppKeys, effectiveAuth, loadVerifyKeys, pubFingerprint,
+  unlockRaw, unlockUser, userKeyFromPassword,
+} from '../docs/js/core/keys.js';
+import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from '../docs/js/core/media.js';
+import {
+  NAME_LIMIT, PIC_LIMIT, cleanName, cleanPic, emptyProfile, openProfile, sealProfile, validateProfile,
+} from '../docs/js/core/profile.js';
+import { openPulse, presenceOf, sealPulse } from '../docs/js/core/pulse.js';
+import { connectStorage } from '../docs/js/core/storage-setup.js';
+import { LocalStore } from '../docs/js/core/store-local.js';
+import { discoverVault, readCache, rememberVault } from '../docs/js/core/vault.js';
+import {
+  ALBUM_TITLE, cleanEnvelopes, formatRecordComment, formatVaultBody, mergeEnvelopes, parsePicKey, parseVaultBody,
+  parseVaultFile, picKey, validEnvelope, vaultFileFromIssue,
+} from '../docs/js/core/vault-format.js';
+import { bake } from '../tools/bake-vault.mjs';
+import { createMockGitHub } from './mock-github.mjs';
+
+const OWNER_TOKEN = 'github_pat_OWNER';
+
+const auth = await buildAuthConfig({ passwords: { murk: 'pw-murk', rere: 'pw-rere' }, iterations: 1000 });
+const verifyKeys = await loadVerifyKeys(auth);
+const users = {};
+for (const user of ['murk', 'rere']) {
+  users[user] = await unlockUser(user, await userKeyFromPassword(user, `pw-${user}`, auth), auth);
+}
+const keys = await deriveAppKeys(users.murk.vk);
+
+class MemoryStorage {
+  #m = new Map();
+  getItem(k) { return this.#m.has(k) ? this.#m.get(k) : null; }
+  setItem(k, v) { this.#m.set(k, String(v)); }
+  removeItem(k) { this.#m.delete(k); }
+}
+
+async function world() {
+  const gh = createMockGitHub({
+    tokens: { [OWNER_TOKEN]: { login: 'kitty-owner', issues: 'write' }, ghp_STRANGER: { login: 'stranger', issues: 'write' } },
+  });
+  const api = (token = OWNER_TOKEN) => new GitHubApi({ token, base: gh.apiBase, fetchImpl: gh.fetch });
+  const repo = gh.repoSlug;
+  const setup = await connectStorage({ api: api(), repo, token: OWNER_TOKEN, keys });
+  const store = () => new GitHubStore({ api: api(), repo, issue: setup.issue });
+  return { gh, api, repo, issue: setup.issue, setup, store };
+}
+
+// ---------------------------------------------------------------- смена пароля на сайте
+
+test('смена пароля: новый сейф открывается новым паролем и хранит те же ключи', async () => {
+  const raw = await unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), auth);
+  const { envelope, userKey } = await buildEnvelope({ user: 'murk', password: 'Новый Пароль 1', n: 1, auth, ...raw });
+  assert.ok(validEnvelope(envelope));
+  assert.equal(envelope.for, await pubFingerprint(auth.users.murk.pub));
+
+  const eff = await effectiveAuth({ murk: envelope }, auth);
+  // новый пароль (регистр и пробелы по краям не важны) открывает те же самые ключи
+  const again = await unlockRaw('murk', await userKeyFromPassword('murk', '  новый пароль 1 ', eff), eff);
+  assert.deepEqual(again.vk, raw.vk);
+  assert.deepEqual(again.signPkcs8, raw.signPkcs8);
+  assert.deepEqual(await userKeyFromPassword('murk', 'новый пароль 1', eff), userKey, 'этот же ключ кладётся в «запомнить меня»');
+
+  // подпись новым входом по-прежнему проверяется прежним открытым ключом — напарнику ничего менять не надо
+  const { signKey } = await unlockUser('murk', userKey, eff);
+  const sig = await signBytes(signKey, new Uint8Array([1, 2, 3]));
+  assert.equal(await verifyBytes(verifyKeys.murk, sig, new Uint8Array([1, 2, 3])), true);
+
+  // прежний пароль сайт больше не принимает; rere смена не коснулась
+  await assert.rejects(async () => unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', eff), eff), WrongPasswordError);
+  await unlockRaw('rere', await userKeyFromPassword('rere', 'pw-rere', eff), eff);
+  // и сохранённый «запомнить меня» от прежнего пароля тоже перестаёт подходить
+  await assert.rejects(async () => unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), eff), WrongPasswordError);
+});
+
+test('смена пароля: сейф от прежнего поколения ключей не учитывается', async () => {
+  const raw = await unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), auth);
+  const { envelope } = await buildEnvelope({ user: 'murk', password: 'changed-on-site', n: 3, auth, ...raw });
+
+  // хозяин сделал «npm run passwords» с нуля: ключи новые, пароли — из новой настройки
+  const fresh = await buildAuthConfig({ passwords: { murk: 'brand-new', rere: 'brand-new-2' }, iterations: 1000 });
+  const eff = await effectiveAuth({ murk: envelope }, fresh);
+  assert.equal(eff.users.murk.salt, fresh.users.murk.salt, 'старый сейф проигнорирован');
+  await unlockRaw('murk', await userKeyFromPassword('murk', 'brand-new', eff), eff);
+  assert.equal(await effectiveAuth(null, auth), auth);
+});
+
+test('смена пароля: сейф новее встроенного побеждает, а старее — нет (хозяин может выдать пароль заново)', async () => {
+  const raw = await unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), auth);
+  const onSite = await buildEnvelope({ user: 'murk', password: 'changed-on-site', n: 2, auth, ...raw });
+
+  // обычный случай: во встроенных сейфах номера нет (0) — действует сейф с сайта
+  let eff = await effectiveAuth({ murk: onSite.envelope }, auth);
+  assert.equal(eff.users.murk.n, 2);
+  await assert.rejects(userKeyFromPassword('murk', 'pw-murk', eff).then((k) => unlockRaw('murk', k, eff)), WrongPasswordError);
+
+  // котик забыл слово, и хозяин сделал «npm run passwords» (те же ключи, новые пароли, номер — время)
+  const keep = { vk: raw.vk, sign: {}, pub: {} };
+  for (const user of ['murk', 'rere']) {
+    keep.sign[user] = (await unlockRaw(user, await userKeyFromPassword(user, `pw-${user}`, auth), auth)).signPkcs8;
+    keep.pub[user] = auth.users[user].pub;
+  }
+  const reissued = await buildAuthConfig({ passwords: { murk: 'from-owner', rere: 'from-owner-2' }, iterations: 1000, keep, n: 1_800_000_000 });
+  assert.equal(reissued.users.murk.n, 1_800_000_000);
+  assert.equal(reissued.users.murk.pub, auth.users.murk.pub, 'ключи те же');
+  eff = await effectiveAuth({ murk: onSite.envelope }, reissued);
+  assert.equal(eff.users.murk.salt, reissued.users.murk.salt, 'сейф с сайта устарел');
+  assert.deepEqual((await unlockRaw('murk', await userKeyFromPassword('murk', 'from-owner', eff), eff)).vk, raw.vk);
+
+  // следующая смена на сайте получает номер больше встроенного — и снова действует
+  const later = await buildEnvelope({ user: 'murk', password: 'again-on-site', n: reissued.users.murk.n + 1, auth: reissued, ...raw });
+  eff = await effectiveAuth({ murk: later.envelope }, reissued);
+  assert.equal(eff.users.murk.salt, later.envelope.salt);
+  assert.equal(validEnvelope(later.envelope), true);
+});
+
+test('сейфы: проверка, чистка и выбор более нового', () => {
+  const env = (n) => ({ n, for: 'F'.repeat(22), salt: 'S'.repeat(22), wrap: 'W'.repeat(80), sign: 'G'.repeat(222) });
+  assert.ok(validEnvelope(env(1)));
+  for (const bad of [null, {}, { ...env(1), n: 0 }, { ...env(1), n: 1.5 }, { ...env(1), salt: 'короткая' }, { ...env(1), wrap: '!!' }, { ...env(1), sign: 'x' }]) {
+    assert.equal(validEnvelope(bad), false);
+  }
+  assert.equal(cleanEnvelopes({ stranger: env(1), murk: { n: 1 } }), null);
+  assert.deepEqual(cleanEnvelopes({ murk: { ...env(2), extra: 'лишнее' }, stranger: env(1) }), { murk: env(2) });
+  assert.deepEqual(mergeEnvelopes({ murk: env(2) }, { murk: env(5), rere: env(1) }), { murk: env(5), rere: env(1) });
+  assert.deepEqual(mergeEnvelopes({ murk: env(5) }, { murk: env(2) }), { murk: env(5) });
+  assert.equal(mergeEnvelopes(null, undefined), null);
+
+  // запись-хранилище без сейфов выглядит ровно как раньше
+  const token = 'T'.repeat(80);
+  assert.deepEqual(parseVaultBody(formatVaultBody({ token })), { v: 1, token });
+  assert.ok(!formatVaultBody({ token }).includes('keys'));
+  assert.deepEqual(parseVaultBody(formatVaultBody({ token, keys: { murk: env(4), junk: 1 } })), { v: 1, token, keys: { murk: env(4) } });
+  assert.deepEqual(vaultFileFromIssue({ number: 7, body: formatVaultBody({ token }) }), { v: 1, configured: true, issue: 7, token });
+  const file = vaultFileFromIssue({ number: 7, body: formatVaultBody({ token, keys: { rere: env(1) } }) });
+  assert.deepEqual(file, { v: 1, configured: true, issue: 7, token, keys: { rere: env(1) } });
+  assert.deepEqual(parseVaultFile(file), { issue: 7, token, keys: { rere: env(1) } });
+});
+
+test('смена пароля: сейф кладётся в запись-хранилище и не затирает чужой', async () => {
+  const w = await world();
+  const before = await readVault(w.api(), w.repo, w.issue);
+  assert.deepEqual(before, { issue: w.issue, token: w.setup.token });
+
+  const rawMurk = await unlockRaw('murk', await userKeyFromPassword('murk', 'pw-murk', auth), auth);
+  const m1 = await buildEnvelope({ user: 'murk', password: 'murk-second', n: 1, auth, ...rawMurk });
+  let vault = await publishEnvelope(w.api(), w.repo, w.issue, 'murk', m1.envelope);
+  assert.deepEqual(vault.keys, { murk: m1.envelope });
+  assert.equal(vault.token, w.setup.token, 'ключ доступа остался на месте');
+
+  const rawRere = await unlockRaw('rere', await userKeyFromPassword('rere', 'pw-rere', auth), auth);
+  const r1 = await buildEnvelope({ user: 'rere', password: 'rere-second', n: 1, auth, ...rawRere });
+  vault = await publishEnvelope(w.api(), w.repo, w.issue, 'rere', r1.envelope);
+  assert.deepEqual(vault.keys, { murk: m1.envelope, rere: r1.envelope });
+
+  // вторая смена: номер растёт, даже если устройство думало, что это «первая»
+  const m2 = await buildEnvelope({ user: 'murk', password: 'murk-third', n: 1, auth, ...rawMurk });
+  vault = await publishEnvelope(w.api(), w.repo, w.issue, 'murk', m2.envelope);
+  assert.equal(vault.keys.murk.n, 2);
+  assert.equal(vault.keys.murk.salt, m2.envelope.salt);
+  assert.deepEqual(vault.keys.rere, r1.envelope);
+
+  // запись по-прежнему закрыта, заблокирована и читается сборщиком vault.json
+  const issue = w.gh.state.issues[0];
+  assert.equal(issue.state, 'closed');
+  assert.equal(issue.locked, true);
+  const baked = await bake({ repo: w.repo, token: OWNER_TOKEN, apiBase: w.gh.apiBase, fetchImpl: w.gh.fetch });
+  assert.deepEqual(baked, { v: 1, configured: true, issue: w.issue, token: w.setup.token, keys: vault.keys });
+
+  // повторная настройка (новый ключ доступа) сейфы не теряет…
+  const again = await connectStorage({ api: w.api(), repo: w.repo, token: OWNER_TOKEN, keys });
+  assert.deepEqual(again.keys, vault.keys);
+  assert.deepEqual((await readVault(w.api(), w.repo, w.issue)).keys, vault.keys);
+  // …если только хозяин не решил иначе (например, ключи создали заново)
+  const dropped = await connectStorage({ api: w.api(), repo: w.repo, token: OWNER_TOKEN, keys, keepEnvelopes: () => null });
+  assert.equal(dropped.keys, null);
+  assert.equal((await readVault(w.api(), w.repo, w.issue)).keys, undefined);
+
+  // посторонний ничего положить не может; чужая или испорченная запись хранилищем не считается
+  await assert.rejects(publishEnvelope(w.api('ghp_STRANGER'), w.repo, w.issue, 'murk', m1.envelope), (e) => e instanceof ApiError && e.kind === 'forbidden');
+  issue.body = 'испорчено';
+  await assert.rejects(readVault(w.api(), w.repo, w.issue), (e) => e instanceof ApiError && e.kind === 'notfound');
+});
+
+test('поиск хранилища: из файла и памяти браузера берётся самый новый сейф', async () => {
+  const env = (n) => ({ n, for: 'F'.repeat(22), salt: `${n}`.padEnd(22, 'S'), wrap: 'W'.repeat(80), sign: 'G'.repeat(222) });
+  const token = 'T'.repeat(80);
+  const repo = 'kitty-owner/kitty-repo';
+  const storage = new MemoryStorage();
+  const shortMemory = new MemoryStorage();
+  let file = { v: 1, configured: true, issue: 3, token };
+  const fetchImpl = async () => new Response(JSON.stringify(file));
+  const find = (extra = {}) => discoverVault({ siteBase: 'https://site.test/', repo, fetchImpl, storage, shortMemory, ...extra });
+
+  assert.deepEqual((await find()).vault, { issue: 3, token });
+
+  // это устройство только что сменило пароль murk, а файл на сайте ещё старый
+  rememberVault(storage, repo, { issue: 3, token, keys: { murk: env(2) } }, shortMemory);
+  assert.deepEqual((await find()).vault, { issue: 3, token, keys: { murk: env(2) } });
+  assert.deepEqual((await find({ fresh: true })).vault.keys, { murk: env(2) }, 'даже когда памяти «не верим», сейфы не теряются');
+
+  // файл обновился: в нём более новый сейф murk и сейф rere
+  file = { ...file, keys: { murk: env(3), rere: env(1) } };
+  assert.deepEqual((await find()).vault.keys, { murk: env(3), rere: env(1) });
+  assert.deepEqual(readCache(storage, repo).keys, { murk: env(3), rere: env(1) });
+
+  // хранилище пересоздали (другая запись) — старые сейфы к ней не относятся
+  file = { v: 1, configured: true, issue: 9, token };
+  assert.deepEqual((await find()).vault, { issue: 9, token });
+});
+
+// ---------------------------------------------------------------- профиль
+
+test('профиль: подписан хозяином, напарник его читает, но подделать не может', async () => {
+  const profile = { ...emptyProfile('murk'), seq: 1, name: 'Мурк ⚡' };
+  const blob = await sealProfile(keys.dataKey, users.murk.signKey, profile);
+  assert.ok(!blob.includes('Мурк'));
+  assert.deepEqual(await openProfile(keys.dataKey, verifyKeys.murk, 'murk', blob), profile);
+
+  // rere знает общий ключ, но подписать профиль murk не может; выдать свой профиль за чужой — тоже
+  const forged = await sealProfile(keys.dataKey, users.rere.signKey, { ...profile, name: 'вредина' });
+  await assert.rejects(openProfile(keys.dataKey, verifyKeys.murk, 'murk', forged));
+  const own = await sealProfile(keys.dataKey, users.rere.signKey, { ...emptyProfile('rere'), seq: 1 });
+  await assert.rejects(openProfile(keys.dataKey, verifyKeys.murk, 'murk', own));
+  await assert.rejects(openProfile(keys.dataKey, verifyKeys.rere, 'rere', blob));
+
+  // посторонний с другими ключами
+  const other = await deriveAppKeys(randomBytes(32));
+  await assert.rejects(openProfile(other.dataKey, verifyKeys.murk, 'murk', blob));
+});
+
+test('профиль: имя и описания картинок приводятся в порядок', () => {
+  assert.equal(cleanName('  Мурк \n\t котик  '), 'Мурк котик');
+  assert.equal(cleanName('a\u202eb\u0000c'), 'a b c');
+  assert.equal(Array.from(cleanName('😺'.repeat(50))).length, NAME_LIMIT);
+  assert.equal(cleanName(null), '');
+
+  const sha = 'h'.repeat(43);
+  const pic = { id: 'a1b2c3d4e5f6', refs: [1001, 1002], sha, type: 'image/webp', w: 640, h: 800 };
+  assert.deepEqual(cleanPic({ ...pic, when: 'night', focus: [130, -5], extra: 1 }), { ...pic, when: 'night', focus: [100, 0] });
+  assert.deepEqual(cleanPic({ ...pic, when: 'any' }), pic);
+  for (const bad of [null, { ...pic, id: 'КОТ' }, { ...pic, refs: [] }, { ...pic, refs: [1, 2, 3, 4, 5] }, { ...pic, refs: [-1] }, { ...pic, sha: 'x' }, { ...pic, type: 'text/html' }, { ...pic, w: 0 }, { ...pic, h: 99999 }]) {
+    assert.equal(cleanPic(bad), null);
+  }
+
+  const many = Array.from({ length: PIC_LIMIT + 3 }, (_, i) => ({ ...pic, id: `pic${String(i).padStart(9, '0')}` }));
+  const clean = validateProfile({ v: 1, by: 'rere', seq: 4, name: ' Рере ', avatar: pic, pics: [pic, pic, { junk: true }, ...many], builtins: false, hack: 1 }, 'rere');
+  assert.equal(clean.name, 'Рере');
+  assert.equal(clean.pics.length, PIC_LIMIT, 'не больше положенного, без повторов и мусора');
+  assert.equal(clean.builtins, false);
+  assert.equal('hack' in clean, false);
+  assert.throws(() => validateProfile({ v: 1, by: 'murk', seq: 1 }, 'rere'));
+  assert.throws(() => validateProfile({ v: 1, by: 'rere', seq: -1 }, 'rere'));
+});
+
+// ---------------------------------------------------------------- картинки
+
+test('картинки: шифруются кусочками, которые нельзя переставить, и помещаются в комментарии', async () => {
+  const w = await world();
+  const album = new GitHubAlbum({ api: w.api(), repo: w.repo });
+  // (getRandomValues выдаёт не больше 65 536 байт за раз)
+  const bytes = joinBytes([randomBytes(PART_BYTES), randomBytes(PART_BYTES), randomBytes(1234)]);
+  const id = newPicId();
+  assert.match(id, /^[a-f0-9]{12}$/);
+
+  const parts = splitBytes(bytes);
+  assert.equal(parts.length, 3);
+  const refs = [];
+  for (const [i, part] of parts.entries()) {
+    refs.push(await album.put(picKey(id, i, parts.length), await sealPart(keys.dataKey, id, i, parts.length, part)));
+  }
+
+  // альбом — отдельная запись владельца: создаётся один раз, закрыта и заблокирована
+  const albums = w.gh.state.issues.filter((i) => i.title === ALBUM_TITLE);
+  assert.equal(albums.length, 1);
+  assert.equal(albums[0].state, 'closed');
+  assert.equal(albums[0].locked, true);
+  assert.equal(w.gh.state.comments.filter((c) => c.issue === albums[0].number).length, 3);
+  assert.ok(w.gh.state.comments.every((c) => c.body.length <= 65536));
+  await new GitHubAlbum({ api: w.api(), repo: w.repo }).put(picKey(newPicId(), 0, 1), await sealPart(keys.dataKey, 'x', 0, 1, new Uint8Array(5)));
+  assert.equal(w.gh.state.issues.filter((i) => i.title === ALBUM_TITLE).length, 1, 'второй альбом не заводится');
+
+  // читаем обратно (как другое устройство)
+  const reader = new GitHubAlbum({ api: w.api(), repo: w.repo });
+  const restored = [];
+  for (const [i, ref] of refs.entries()) {
+    const got = await reader.get(ref);
+    assert.deepEqual(parsePicKey(got.key), { id, index: i, total: 3 });
+    restored.push(await openPart(keys.dataKey, id, i, 3, got.blob));
+  }
+  assert.equal(await sha256(joinBytes(restored)), await sha256(bytes));
+
+  // кусочек не на своём месте, от другой картинки или под чужим ключом — не расшифруется
+  const first = (await reader.get(refs[0])).blob;
+  await assert.rejects(openPart(keys.dataKey, id, 1, 3, first));
+  await assert.rejects(openPart(keys.dataKey, newPicId(), 0, 3, first));
+  await assert.rejects(openPart(keys.dataKey, id, 0, 2, first));
+  await assert.rejects(openPart((await deriveAppKeys(randomBytes(32))).dataKey, id, 0, 3, first));
+
+  // комментарий постороннего альбом не принимает; удалённый кусочек — «не найден», повторное удаление не падает
+  const strangerIssue = w.gh.state.issues[0];
+  strangerIssue.locked = false;
+  const fake = (await w.api('ghp_STRANGER').request('POST', `/repos/${w.repo}/issues/${strangerIssue.number}/comments`, {
+    body: { body: formatRecordComment('pic', picKey(id, 0, 3), first) },
+  })).data.id;
+  await assert.rejects(reader.get(fake), (e) => e instanceof ApiError && e.kind === 'notfound');
+  await reader.remove(refs[2]);
+  await reader.remove(refs[2]);
+  await assert.rejects(reader.get(refs[2]), (e) => e instanceof ApiError && e.kind === 'notfound');
+});
+
+// ---------------------------------------------------------------- «я в сети»
+
+test('отметка «я в сети»: зашифрована и каждый раз новая', async () => {
+  const a = await sealPulse(keys.dataKey, 'murk', true);
+  const b = await sealPulse(keys.dataKey, 'murk', true);
+  assert.notEqual(a, b, 'текст отметки меняется при каждом обновлении');
+  assert.deepEqual(await openPulse(keys.dataKey, 'murk', a), { on: true });
+  assert.deepEqual(await openPulse(keys.dataKey, 'murk', await sealPulse(keys.dataKey, 'murk', false)), { on: false });
+  await assert.rejects(openPulse(keys.dataKey, 'rere', a), 'отметку murk нельзя выдать за отметку rere');
+
+  const now = 1_000_000;
+  assert.equal(presenceOf(null, now, 60_000), 'unknown');
+  assert.equal(presenceOf({ on: true, at: 0 }, now, 60_000), 'unknown');
+  assert.equal(presenceOf({ on: true, at: now - 10_000 }, now, 60_000), 'online');
+  assert.equal(presenceOf({ on: true, at: now - 61_000 }, now, 60_000), 'offline', 'давно не обновлялась — уже не в сети');
+  assert.equal(presenceOf({ on: false, at: now - 1000 }, now, 60_000), 'offline', 'котик сам сказал, что ушёл');
+});
+
+test('хранилище: один запрос приносит ведомости, профили и отметки', async () => {
+  const w = await world();
+  const clock = { t: Date.UTC(2026, 11, 2, 12, 0, 0) };
+  w.gh.state.clock = () => clock.t;
+  const mine = w.store();
+  const seen = [];
+  mine.onSnapshot = (snap) => seen.push(snap);
+
+  assert.deepEqual(await mine.list(), []);
+  const profileBlob = await sealProfile(keys.dataKey, users.murk.signKey, { ...emptyProfile('murk'), seq: 1, name: 'Мурк' });
+  const profileRef = await mine.writeRecord('profile', 'murk', null, profileBlob);
+  const pulseRef = await mine.writeRecord('pulse', 'murk', null, await sealPulse(keys.dataKey, 'murk', true));
+  const ledgerRef = await mine.write('murk', null, 'LEDGERBLOB');
+
+  // напарник читает всё одним запросом
+  const theirs = w.store();
+  const calls = w.gh.state.calls.length;
+  assert.deepEqual(await theirs.list(), [{ user: 'murk', ref: ledgerRef, blob: 'LEDGERBLOB', at: clock.t }]);
+  assert.equal(w.gh.state.calls.length, calls + 1);
+  assert.deepEqual(theirs.snapshot.profile, [{ user: 'murk', ref: profileRef, blob: profileBlob, at: clock.t }]);
+  assert.equal(theirs.snapshot.pulse.length, 1);
+  assert.equal(await theirs.list(), null, 'ничего не менялось — 304');
+
+  // отметка обновляется в той же записи; время обновления ставит сервер
+  clock.t += 90_000;
+  const next = await sealPulse(keys.dataKey, 'murk', true);
+  assert.equal(await mine.writeRecord('pulse', 'murk', pulseRef, next), pulseRef);
+  await theirs.list();
+  assert.deepEqual(theirs.snapshot.pulse, [{ user: 'murk', ref: pulseRef, blob: next, at: clock.t }]);
+  assert.equal(theirs.snapshot.ledger.length, 1);
+  assert.equal(w.gh.state.comments.filter((c) => c.issue === w.issue).length, 3);
+
+  // чужие и непонятные комментарии в снимок не попадают
+  w.gh.state.issues[0].locked = false;
+  await w.api('ghp_STRANGER').request('POST', `/repos/${w.repo}/issues/${w.issue}/comments`, {
+    body: { body: formatRecordComment('pulse', 'rere', 'FAKE') },
+  });
+  w.gh.state.comments.push({ id: 5, issue: w.issue, body: 'просто комментарий', user: { login: 'kitty-owner' }, updated_at: new Date().toISOString() });
+  await theirs.list();
+  assert.equal(theirs.snapshot.pulse.length, 1);
+  assert.equal(theirs.snapshot.profile.length, 1);
+  assert.ok(seen.length >= 1);
+});
+
+test('демо-хранилище умеет то же самое', async () => {
+  const storage = new MemoryStorage();
+  const a = new LocalStore(storage);
+  const b = new LocalStore(storage);
+  assert.deepEqual(await a.list(), []);
+  await a.write('murk', null, 'LEDGER');
+  assert.equal(storage.getItem('gkp.demo.ledger.murk'), 'LEDGER', 'ведомости лежат там же, где и раньше');
+  await a.writeRecord('profile', 'murk', null, 'PROFILE');
+  await a.writeRecord('pulse', 'murk', null, 'PULSE');
+
+  assert.deepEqual(await b.list(), [{ user: 'murk', ref: 'murk', blob: 'LEDGER' }]);
+  assert.equal(b.snapshot.profile[0].blob, 'PROFILE');
+  assert.equal(b.snapshot.pulse[0].blob, 'PULSE');
+  assert.ok(Math.abs(b.snapshot.pulse[0].at - Date.now()) < 5000);
+  assert.equal(await b.list(), null);
+  await a.writeRecord('pulse', 'murk', 'murk', 'PULSE-2');
+  assert.notEqual(await b.list(), null);
+  assert.equal(b.snapshot.pulse[0].blob, 'PULSE-2');
+});

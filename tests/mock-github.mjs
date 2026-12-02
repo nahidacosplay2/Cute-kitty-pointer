@@ -22,10 +22,11 @@ export function createMockGitHub({ owner = 'kitty-owner', repo = 'kitty-repo', t
     nextIssue: 1,
     nextComment: 1001,
     calls: [],
+    clock: null, // () => мс: тесты могут подставить свои часы
   };
 
   const base = `/repos/${owner}/${repo}`;
-  const now = () => new Date().toISOString();
+  const now = () => new Date(state.clock?.() ?? Date.now()).toISOString();
   const etagOf = (data) => `W/"${createHash('sha1').update(JSON.stringify(data)).digest('hex')}"`;
 
   function auth(headers) {
@@ -124,6 +125,7 @@ export function createMockGitHub({ owner = 'kitty-owner', repo = 'kitty-repo', t
         const outsider = who.login.toLowerCase() !== owner.toLowerCase();
         if (outsider && issue.locked) return json(403, { message: 'Unable to create comment because issue is locked.' });
         if (!outsider && who.issues !== 'write') return json(403, { message: 'Resource not accessible by personal access token' });
+        if (String(body.body ?? '').length > 65536) return json(422, { message: 'Validation Failed: body is too long (maximum is 65536 characters)' });
         const comment = {
           id: state.nextComment++, issue: issue.number, body: String(body.body ?? ''),
           user: { login: who.login }, created_at: now(), updated_at: now(),
@@ -141,9 +143,15 @@ export function createMockGitHub({ owner = 'kitty-owner', repo = 'kitty-repo', t
       if (method === 'GET') return json(200, pub);
       if (method === 'PATCH') {
         if (!canWrite(who)) return json(403, { message: 'Resource not accessible by personal access token' });
+        if (String(body.body ?? '').length > 65536) return json(422, { message: 'Validation Failed: body is too long (maximum is 65536 characters)' });
         comment.body = String(body.body ?? '');
         comment.updated_at = now();
         return json(200, { ...pub, body: comment.body, updated_at: comment.updated_at });
+      }
+      if (method === 'DELETE') {
+        if (!canWrite(who)) return json(403, { message: 'Resource not accessible by personal access token' });
+        state.comments.splice(state.comments.indexOf(comment), 1);
+        return json(204, null);
       }
     }
 

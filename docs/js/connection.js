@@ -3,10 +3,11 @@
 import { CONFIG, SITE_BASE, apiBase, detectRepo } from './config.js';
 import { KittyBook } from './core/book.js';
 import { now } from './core/clock.js';
-import { ApiError, GitHubApi, GitHubStore } from './core/github.js';
+import { ApiError, GitHubAlbum, GitHubApi, GitHubStore } from './core/github.js';
 import { openToken } from './core/keys.js';
 import { LocalStore } from './core/store-local.js';
 import { discoverVault } from './core/vault.js';
+import { LocalAlbum } from './album.js';
 
 /** Память устройства для ведомостей (см. KittyBook): очки видны сразу, а испорченные записи чинятся. */
 function deviceCache(scope) {
@@ -19,15 +20,27 @@ function deviceCache(scope) {
   };
 }
 
+/** Память устройства для профилей (см. People): имена и аватарки видны сразу, до ответа сети. */
+export function profileMemory(scope) {
+  const key = (user) => `gkp.profile.${scope}.${user}`;
+  return {
+    get: (user) => {
+      try { return localStorage.getItem(key(user)); } catch { return null; }
+    },
+    set: (user, blob) => localStorage.setItem(key(user), blob),
+  };
+}
+
 /**
  * @param session  { me, keys, signKey, verifyKeys } — то, что открыл пароль
  * @param options  { fresh, viaApi } — см. discoverVault
  * @returns одно из:
- *   { mode: 'shared', book, scope, tokenBlob, source }  — общее хранилище на GitHub
+ *   { mode: 'shared', book, store, album, link, scope, tokenBlob, source } — общее хранилище на GitHub
  *   { mode: 'locked', scope, tokenBlob, source }        — хранилище зашифровано другими паролями (нужна настройка заново)
- *   { mode: 'demo', book, scope }                       — хранилище ещё не подключено: очки только в этом браузере
+ *   { mode: 'demo', book, store, album, scope }         — хранилище ещё не подключено: всё только в этом браузере
  *   { mode: 'unknown', error }                          — не получилось выяснить (нет сети)
  * source — откуда узнали про хранилище: 'file' | 'cache' | 'api' (см. discoverVault).
+ * store — записи котиков, album — их картинки, link = { api, repo, issue } — для правки самой записи-хранилища.
  */
 export async function openBook({ me, keys, signKey, verifyKeys }, options = {}) {
   const repo = detectRepo();
@@ -36,7 +49,8 @@ export async function openBook({ me, keys, signKey, verifyKeys }, options = {}) 
   const common = { me, signKey, verifyKeys, dataKey: keys.dataKey, cooldownMs: CONFIG.cooldownMs, now };
 
   if (found.status === 'unconfigured') {
-    return { mode: 'demo', scope: 'demo', book: new KittyBook({ ...common, store: new LocalStore() }) };
+    const store = new LocalStore();
+    return { mode: 'demo', scope: 'demo', store, album: new LocalAlbum(), book: new KittyBook({ ...common, store }) };
   }
   if (found.status !== 'ready') return { mode: 'unknown', error: found.error };
 
@@ -48,8 +62,16 @@ export async function openBook({ me, keys, signKey, verifyKeys }, options = {}) 
   } catch {
     return { mode: 'locked', ...about };
   }
-  const store = new GitHubStore({ api: new GitHubApi({ token, base }), repo, issue: found.vault.issue });
-  return { mode: 'shared', ...about, book: new KittyBook({ ...common, store, cache: deviceCache(scope) }) };
+  const api = new GitHubApi({ token, base });
+  const store = new GitHubStore({ api, repo, issue: found.vault.issue });
+  return {
+    mode: 'shared',
+    ...about,
+    store,
+    album: new GitHubAlbum({ api, repo }),
+    link: { api, repo, issue: found.vault.issue },
+    book: new KittyBook({ ...common, store, cache: deviceCache(scope) }),
+  };
 }
 
 /** Что случилось со связью: 'offline' | 'rate' | 'broken' (ключ доступа больше не работает). */

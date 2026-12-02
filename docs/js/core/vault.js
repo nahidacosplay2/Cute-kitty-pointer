@@ -6,17 +6,18 @@
 //   3. публичный GitHub API — без ключа, поэтому редко и с запоминанием ответа.
 
 import { ApiError, DEFAULT_API, GitHubApi, findVaultIssue } from './github.js';
-import { parseVaultBody, parseVaultFile } from './vault-format.js';
+import { mergeEnvelopes, parseVaultBody, parseVaultFile } from './vault-format.js';
 
 const CACHE_KEY = 'gkp.vault';
 const NONE_KEY = 'gkp.vault.none';
 const NONE_TTL_MS = 2 * 60 * 1000; // «хранилища пока нет» помним пару минут, чтобы не дёргать GitHub на каждый клик
 
-function readCache(storage, repo) {
+/** То, что этот браузер помнит о хранилище. → { issue, token, keys? } | null */
+export function readCache(storage, repo) {
   try {
     const data = JSON.parse(storage.getItem(CACHE_KEY) ?? 'null');
     if (data?.repo !== repo) return null;
-    return parseVaultFile({ v: 1, configured: true, issue: data.issue, token: data.token });
+    return parseVaultFile({ v: 1, configured: true, issue: data.issue, token: data.token, keys: data.keys });
   } catch {
     return null;
   }
@@ -24,9 +25,22 @@ function readCache(storage, repo) {
 
 export function rememberVault(storage, repo, vault, shortMemory = globalThis.sessionStorage) {
   try {
-    storage.setItem(CACHE_KEY, JSON.stringify({ repo, issue: vault.issue, token: vault.token }));
+    const data = { repo, issue: vault.issue, token: vault.token };
+    if (vault.keys) data.keys = vault.keys;
+    storage.setItem(CACHE_KEY, JSON.stringify(data));
     shortMemory?.removeItem(NONE_KEY);
   } catch { /* приватный режим — не страшно */ }
+}
+
+/**
+ * «Сейфы» сменённых паролей могут дойти до нас разными путями и с разной свежестью (файл на сайте
+ * обновляется с задержкой). Поэтому для каждого котика всегда берём самый новый из известных.
+ */
+function withFreshestKeys(vault, cached) {
+  const keys = cached && cached.issue === vault.issue ? mergeEnvelopes(vault.keys, cached.keys) : (vault.keys ?? null);
+  const out = { issue: vault.issue, token: vault.token };
+  if (keys) out.keys = keys;
+  return out;
 }
 
 export function forgetVault(storage) {
@@ -86,16 +100,17 @@ export async function discoverVault({
 
   // 1. Файл рядом с сайтом. «Не настроено» в нём — не приговор: хранилище могли подключить
   //    только что, а файл обновляется с задержкой, — поэтому тогда идём дальше.
+  const cached = readCache(storage, repo);
   if (!viaApi) {
-    const vault = parseVaultFile(await readBakedFile(siteBase, fetchImpl, fresh));
-    if (vault) {
+    const baked = parseVaultFile(await readBakedFile(siteBase, fetchImpl, fresh));
+    if (baked) {
+      const vault = withFreshestKeys(baked, cached);
       rememberVault(storage, repo, vault, shortMemory);
       return { status: 'ready', vault, source: 'file' };
     }
   }
 
   // 2. Память браузера.
-  const cached = readCache(storage, repo);
   if (cached && !fresh) return { status: 'ready', vault: cached, source: 'cache' };
 
   if (!cached && !fresh && recentlyEmpty(shortMemory, repo)) return { status: 'unconfigured' };
@@ -104,7 +119,8 @@ export async function discoverVault({
   try {
     const issue = await findVaultIssue(new GitHubApi({ base: apiBase, fetchImpl }), repo);
     if (issue) {
-      const vault = { issue: issue.number, token: parseVaultBody(issue.body).token };
+      const parsed = parseVaultBody(issue.body);
+      const vault = withFreshestKeys({ issue: issue.number, token: parsed.token, keys: parsed.keys }, cached);
       rememberVault(storage, repo, vault, shortMemory);
       return { status: 'ready', vault, source: 'api' };
     }

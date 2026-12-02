@@ -72,6 +72,11 @@ export function loadSession(user) {
   return decode(safe(() => sessionStorage.getItem(storeKey(user))));
 }
 
+/** Стоит ли у этого котика «запомнить меня» (а не вход только до закрытия вкладки)? */
+export function isRemembered(user) {
+  return Boolean(decode(readCookie(cookieName(user))) ?? decode(safe(() => localStorage.getItem(storeKey(user)))));
+}
+
 export function hasSession(user) {
   return Boolean(
     decode(readCookie(cookieName(user)))
