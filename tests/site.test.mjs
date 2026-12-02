@@ -542,8 +542,19 @@ test('профиль: sent и muted переживают шифрование и
 
 test('реплики: свои и подаренные подмешиваются к встроенным, спрятанные молчат', () => {
   const builtins = builtinLines('murk');
-  assert.ok(builtins.length > 100, `встроенных реплик много: ${builtins.length}`);
-  assert.ok(builtinLines('rere').length > 100, 'у второго героя реплик не меньше');
+  assert.ok(builtins.length >= 500, `встроенных реплик очень много: ${builtins.length}`);
+  assert.ok(builtinLines('rere').length >= 500, 'у второго героя реплик не меньше');
+  // на каждое время суток — больше сотни фраз
+  for (const kind of ['morning', 'day', 'evening', 'night']) {
+    assert.ok(builtins.filter((l) => l.ev === kind).length >= 100, `${kind}: ${builtins.filter((l) => l.ev === kind).length} фраз`);
+    assert.ok(builtinLines('rere').filter((l) => l.ev === kind).length >= 100, `${kind} у rere`);
+  }
+  // тексты не повторяются и не «заикаются» именем
+  assert.equal(new Set(builtins.map((l) => l.text)).size, builtins.length);
+  const doubled = builtins.filter((l) => (l.text.match(/\{partner\}/g) ?? []).length > 1 || (l.text.match(/\{me\}/g) ?? []).length > 1);
+  assert.deepEqual(doubled.map((l) => l.text), [], 'имя не повторяется дважды в одной фразе');
+  assert.ok(builtins.every((l) => l.text.length > 8 && l.text.length < 160), 'фразы вменяемой длины');
+  assert.ok(builtins.every((l) => !/\s[.!?,]/.test(l.text) && !/\s{2}/.test(l.text)), 'без лишних пробелов у знаков');
   const ids = new Set(builtins.map((l) => l.id));
   assert.equal(ids.size, builtins.length);
   const muteRe = /^[a-z0-9-]{8,32}$/;

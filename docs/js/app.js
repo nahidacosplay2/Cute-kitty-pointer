@@ -183,7 +183,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         sound.play('tap');
         state.fresh.lines = 0;
         view.setFresh(state.fresh);
-        syncLines(state);
+        lines.update(linesModel(state)); // собираем свежий список перед открытием
         lines.open();
       },
       toggleSound: () => {
@@ -935,7 +935,8 @@ function linesModel(state) {
 }
 
 function syncLines(state) {
-  state.lines?.update(linesModel(state));
+  // встроенных реплик у героя несколько сотен: пока лист закрыт, список не пересобираем
+  if (state.lines?.isOpen()) state.lines.update(linesModel(state));
 }
 
 function linesHandlers(state) {
