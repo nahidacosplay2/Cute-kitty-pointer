@@ -61,7 +61,10 @@ esac
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$SDK" ] && [ -d "$SDK/build-tools" ] || fail "Android SDK не найден: задай ANDROID_HOME"
 BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-PLATFORM="$(find "$SDK/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-[0-9]*' | sort -V | tail -n 1)"
+# Берём самую новую готовую платформу (android-35, android-36.1 …), а предварительные версии
+# (beta, rc) — только если других нет.
+PLATFORM="$(find "$SDK/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-[0-9]*' | grep -E '/android-[0-9]+(\.[0-9]+)?$' | sort -V | tail -n 1 || true)"
+[ -n "$PLATFORM" ] || PLATFORM="$(find "$SDK/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-[0-9]*' | sort -V | tail -n 1)"
 ANDROID_JAR="$PLATFORM/android.jar"
 [ -x "$BT/aapt2" ] && [ -f "$ANDROID_JAR" ] || fail "В Android SDK нет build-tools или platforms (нашлось: '$BT', '$PLATFORM')"
 command -v javac >/dev/null || fail "Не найден javac (нужен JDK 17 или новее)"
@@ -136,7 +139,7 @@ rm -f "$OUT.idsig"
 
 # --- 4. проверка ------------------------------------------------------------
 run "проверка подписи (apksigner verify)" "$BT/apksigner" verify --verbose "$OUT"
-BADGING="$("$BT/aapt2" dump badging "$OUT" 2>&1 | grep -E '^(package|sdkVersion|targetSdkVersion|application-label:|launchable-activity)' | tr '\n' ' ' || true)"
+BADGING="$("$BT/aapt2" dump badging "$OUT" 2>&1 | grep -E '^(package|sdkVersion|minSdkVersion|targetSdkVersion|application-label:|launchable-activity)' | tr '\n' ' ' || true)"
 CONTENT="$(unzip -l "$OUT" | awk 'NR>3 && $4 != "" { print $4 }' | sort | tr '\n' ' ' || true)"
 SIZE_KB=$(( ($(wc -c < "$OUT") + 1023) / 1024 ))
 SHA="$(sha256sum "$OUT" | cut -d' ' -f1)"
