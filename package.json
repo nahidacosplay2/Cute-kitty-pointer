@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node tools/dev-server.mjs",
+    "sandbox": "node tools/dev-server.mjs --sandbox",
     "test": "node --test tests/*.test.mjs",
     "passwords": "node tools/make-auth.mjs"
   }

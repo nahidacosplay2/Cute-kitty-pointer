@@ -2,6 +2,9 @@
 # Проверка собранного приложения на эмуляторе Android: ставит APK, запускает и смотрит,
 # что окно открылось, сайт загрузился и ничего не упало. Запускается сценарием apk.yml
 # (в ветках, перед тем как изменения попадут в main). Результат пишет заметками GitHub Actions.
+#
+# У одного шага сборки GitHub показывает не больше десяти заметок, а сами заметки короткие,
+# поэтому всё важное собрано в одну заметку, а снимок экрана сжат и разрезан на несколько частей.
 set -uo pipefail
 
 APK="${1:?usage: smoke-apk.sh <file.apk>}"
@@ -9,36 +12,43 @@ PKG="app.goodkitty.points"
 note() { echo "::notice title=Эмулятор · $1::$2"; }
 bad() { echo "::error title=Эмулятор · $1::$2"; FAILED=1; }
 oneline() { tr -d '\r' | awk '{ printf "%s%%0A", $0 }'; }
+kitty_log() { adb logcat -d -s GoodKitty:V 2>/dev/null | grep -F 'GoodKitty' | tr -d '\r'; }
 FAILED=0
 
 adb install -r "$APK" >install.log 2>&1 || { bad "установка" "$(oneline < install.log)"; exit 1; }
 adb logcat -c || true
 adb shell am start -W -n "$PKG/.MainActivity" >start.log 2>&1 || { bad "запуск" "$(oneline < start.log)"; exit 1; }
 
-# ждём, пока сайт загрузится в окне приложения
-sleep 30
+# Ждём, пока сайт загрузится в окне приложения: об этом оно пишет в журнал («page loaded: адрес»).
+# Сеть в только что запущенном эмуляторе просыпается не сразу — тогда приложение покажет экран
+# «нет связи» и само откроет сайт, как только тот начнёт отвечать. Даём на это до двух минут.
+loaded=""
+for _ in $(seq 1 40); do
+  sleep 3
+  case "$(kitty_log)" in *'page loaded: https://'*) loaded="yes"; break ;; esac
+done
+sleep 6 # страничке нужно ещё немного, чтобы дорисоваться
+journal="$(kitty_log | sed -E 's/^.*GoodKitty *: *//' | tail -n 8 | oneline)"
 
 resumed="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | head -n 4 | oneline)"
 case "$resumed" in
   *"$PKG/.MainActivity"*) window="приложение на экране" ;;
-  *) window=""; bad "окно" "приложение не на экране%0A$resumed" ;;
+  *) window="приложение НЕ на экране"; bad "окно" "приложение не на экране%0A$resumed" ;;
 esac
 
 crash="$(adb logcat -d -b crash 2>/dev/null | grep -A 12 "$PKG" | head -n 30 | oneline)"
 [ -z "$crash" ] || bad "падение" "$crash"
 
-webview="$(adb shell dumpsys webviewupdate 2>/dev/null | grep -iE 'Current WebView package' | head -n 1 | tr -d '\r')"
+webview="$(adb shell dumpsys webviewupdate 2>/dev/null | grep -iE 'Current WebView package' | head -n 1 | tr -d '\r' | sed -E 's/^ +//')"
 
-# что видно на экране: тексты из дерева интерфейса (в него попадает и содержимое странички)
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-texts=""
-if [ -s ui.xml ]; then
-  texts="$(grep -oE '(text|content-desc)="[^"]+"' ui.xml | sed -E 's/^(text|content-desc)="//; s/"$//' | awk 'length > 0' | head -n 40 | tr '\n' '|')"
+if [ -n "$loaded" ]; then
+  note "итог" "${window} · сайт загрузился%0A${webview}%0Aжурнал приложения:%0A${journal}"
+else
+  bad "сайт" "за две минуты сайт в приложении так и не загрузился%0A${webview}%0Aжурнал приложения:%0A${journal:-(пусто)}"
+  note "итог" "${window} · сайт НЕ загрузился"
 fi
-note "экран" "${window:-приложение НЕ на экране} ·${webview}%0Aтексты: ${texts:-(прочитать не удалось — смотри снимок)}"
 
-# маленький снимок экрана прямо в заметке (base64), чтобы на него можно было взглянуть
+# маленький снимок экрана прямо в заметках (base64), чтобы на него можно было взглянуть
 if adb exec-out screencap -p > shot.png 2>/dev/null && [ -s shot.png ]; then
   python3 -m pip install --quiet --disable-pip-version-check pillow >/dev/null 2>&1 || true
   python3 - <<'PY' || true
@@ -47,13 +57,16 @@ try:
     from PIL import Image
     im = Image.open('shot.png').convert('RGB')
     im.thumbnail((300, 660))
-    buf = io.BytesIO()
-    im.save(buf, 'JPEG', quality=38, optimize=True)
-    data = base64.b64encode(buf.getvalue()).decode()
-    # у одного шага сборки не больше десяти заметок — режем снимок на несколько крупных частей
-    size = 8000
+    size, limit = 3000, 8  # часть помещается в одну заметку; вместе с «итогом» заметок выходит не больше девяти
+    data = ''
+    for quality in (38, 32, 26, 20, 15, 10, 6):
+        buf = io.BytesIO()
+        im.save(buf, 'JPEG', quality=quality, optimize=True)
+        data = base64.b64encode(buf.getvalue()).decode()
+        if len(data) <= size * limit:
+            break
     parts = [data[i:i + size] for i in range(0, len(data), size)]
-    for n, part in enumerate(parts[:7]):
+    for n, part in enumerate(parts[:limit]):
         print(f'::notice title=Эмулятор · снимок {n + 1}/{len(parts)}::{part}')
 except Exception as err:  # noqa: BLE001
     print(f'::warning title=Эмулятор · снимок::{err}')

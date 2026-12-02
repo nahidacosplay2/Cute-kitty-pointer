@@ -8,7 +8,10 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -22,15 +25,20 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
 /**
  * Good Kitty Points для Android — окно, в котором открыт сайт.
  *
  * Всё содержимое (очки, пароли, шифрование) живёт на сайте, поэтому приложение не нужно
  * обновлять, когда сайт меняется. Здесь только то, чего нет у обычной вкладки браузера:
  * своя иконка и заставка, выбор картинок из галереи, цвет системных панелей под тему
- * странички и экран «нет связи».
+ * странички и экран «нет связи», который сам открывает сайт, как только связь вернётся.
  */
 public class MainActivity extends Activity {
+    private static final String TAG = "GoodKitty";
     private static final int REQUEST_FILE = 41;
 
     /** Читает цвет темы странички: <meta name="theme-color">. */
@@ -41,6 +49,14 @@ public class MainActivity extends Activity {
     private String siteUrl;
     private ValueCallback<Uri[]> fileCallback;
     private boolean showingOffline;
+
+    // экран «нет связи»: время от времени проверяем, не вернулась ли она
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean resumed;
+    private boolean probing;
+    private int retryNo;
+    /** После экрана «нет связи» историю переходов очищаем, чтобы кнопка «назад» на него не возвращала. */
+    private boolean dropHistory;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -98,7 +114,7 @@ public class MainActivity extends Activity {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (isSite(uri)) {
-                showingOffline = false;
+                if (showingOffline) leaveOffline(); // нажали «Попробовать ещё раз»
                 return false;
             }
             openOutside(uri);
@@ -113,19 +129,30 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             reveal();
-            if (!showingOffline) tintSystemBars();
+            if (!showingOffline) {
+                Log.i(TAG, "page loaded: " + url);
+                if (dropHistory) {
+                    dropHistory = false;
+                    view.clearHistory();
+                }
+                tintSystemBars();
+            }
             CookieManager.getInstance().flush();
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) showOffline();
+            if (!request.isForMainFrame()) return;
+            Log.w(TAG, "page failed: " + error.getErrorCode() + " " + error.getDescription() + " " + request.getUrl());
+            showOffline();
         }
 
         @Override
         public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
             // сайт ответил ошибкой на адрес самой странички (например, GitHub Pages выключен)
-            if (request.isForMainFrame() && response.getStatusCode() >= 500) showOffline();
+            if (!request.isForMainFrame() || response.getStatusCode() < 500) return;
+            Log.w(TAG, "page failed: HTTP " + response.getStatusCode() + " " + request.getUrl());
+            showOffline();
         }
     }
 
@@ -155,6 +182,77 @@ public class MainActivity extends Activity {
                 + "</body></html>";
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
         applyBarColor(Color.rgb(11, 22, 72));
+        scheduleProbe();
+    }
+
+    /** Уходим с экрана «нет связи»: сайт открывается заново (сам или по кнопке). */
+    private void leaveOffline() {
+        showingOffline = false;
+        dropHistory = true;
+        retryNo = 0;
+        handler.removeCallbacks(probeLater);
+    }
+
+    private final Runnable probeLater = new Runnable() {
+        @Override
+        public void run() {
+            probe();
+        }
+    };
+
+    /** Следующая проверка связи: через 3, 6, 12, 24 секунды, дальше — каждые полминуты. */
+    private void scheduleProbe() {
+        handler.removeCallbacks(probeLater);
+        if (!showingOffline || !resumed) return;
+        long delay = Math.min(30000L, 3000L << Math.min(retryNo, 4));
+        retryNo++;
+        handler.postDelayed(probeLater, delay);
+    }
+
+    /**
+     * Тихонько спрашиваем у сайта, отвечает ли он, и только тогда открываем его заново:
+     * так экран «нет связи» не мигает при каждой неудачной попытке.
+     */
+    private void probe() {
+        if (!showingOffline || probing) return;
+        probing = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean reachable = siteAnswers();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        probing = false;
+                        if (isFinishing() || isDestroyed() || !showingOffline) return;
+                        if (reachable) {
+                            Log.i(TAG, "connection is back, reloading");
+                            leaveOffline();
+                            web.loadUrl(siteUrl);
+                        } else {
+                            scheduleProbe();
+                        }
+                    }
+                });
+            }
+        }, "kitty-probe").start();
+    }
+
+    /** Отвечает ли сайт? Вызывается не из главного потока. */
+    private boolean siteAnswers() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(siteUrl).openConnection();
+            connection.setRequestMethod("HEAD");
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(6000);
+            connection.setUseCaches(false);
+            return connection.getResponseCode() < 500;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     // ------------------------------------------------------------------ цвет системных панелей
@@ -234,11 +332,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         web.onResume();
+        if (showingOffline) {
+            // котик вернулся в приложение — проверяем связь сразу
+            retryNo = 0;
+            handler.removeCallbacks(probeLater);
+            probe();
+        }
     }
 
     @Override
     protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(probeLater);
         web.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
@@ -246,6 +353,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        handler.removeCallbacks(probeLater);
         ViewGroup parent = (ViewGroup) web.getParent();
         if (parent != null) parent.removeView(web);
         web.destroy();
