@@ -176,11 +176,11 @@ export function linesSheet({ on }) {
     return h('div', { class: `line${item.muted ? ' is-muted' : ''}`, 'data-kind': item.kind }, say, tools);
   }
 
-  /** Кнопка «показать ещё» / «свернуть» для раскрытого куска списка. */
-  function moreButton(key, hidden, wrap) {
+  /** Кнопка «показать ещё»: раскрывает список дальше нынешнего порога `cap`. */
+  function moreButton(key, cap, hidden, wrap) {
     const more = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, `${T.linesMore} (${hidden})`);
     more.addEventListener('click', () => {
-      limit[key] = (limit[key] ?? 0) + (key.startsWith('builtin') ? GROUP_PAGE * 4 : PAGE[key] * 2);
+      limit[key] = cap + (key.startsWith('builtin') ? GROUP_PAGE * 4 : PAGE[key] * 2);
       render();
     });
     wrap.append(more);
@@ -196,7 +196,7 @@ export function linesSheet({ on }) {
     if (!items.length) {
       wrap.append(h('p', { class: 'lines__empty' }, kind === 'mine' ? T.linesEmptyMine : T.linesEmptyGifts(model.partner)));
     }
-    if (items.length > visible.length) moreButton(kind, items.length - visible.length, wrap);
+    if (items.length > visible.length) moreButton(kind, cap, items.length - visible.length, wrap);
     return wrap;
   }
 
@@ -237,7 +237,7 @@ export function linesSheet({ on }) {
       const cap = limit[key] ?? usual;
       const visible = group.slice(0, cap);
       for (const item of visible) wrap.append(row(item));
-      if (group.length > visible.length) moreButton(key, group.length - visible.length, wrap);
+      if (group.length > visible.length) moreButton(key, cap, group.length - visible.length, wrap);
       else if ((limit[key] ?? 0) > usual) {
         const less = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, T.linesLess);
         less.addEventListener('click', () => { delete limit[key]; render(); });
