@@ -568,7 +568,10 @@ test('docs/vault.json в репозитории — заготовка «не п
   // Мусора в файле быть не должно: сайт читает его первым делом.
   const vault = parseVaultFile(file);
   if (vault) {
-    assert.deepEqual(file, { v: 1, configured: true, issue: vault.issue, token: vault.token }, 'в файле ничего лишнего');
+    // «keys» появляется, когда кто-то из котиков сменил пароль в настройках (там лежат их новые сейфы)
+    const expected = { v: 1, configured: true, issue: vault.issue, token: vault.token };
+    if (vault.keys) expected.keys = vault.keys;
+    assert.deepEqual(file, expected, 'в файле ничего лишнего');
   } else {
     assert.deepEqual(file, UNCONFIGURED);
   }

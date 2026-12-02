@@ -20,8 +20,8 @@ sleep 30
 
 resumed="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | head -n 4 | oneline)"
 case "$resumed" in
-  *"$PKG/.MainActivity"*) note "окно" "приложение на экране%0A$resumed" ;;
-  *) bad "окно" "приложение не на экране%0A$resumed" ;;
+  *"$PKG/.MainActivity"*) window="приложение на экране" ;;
+  *) window=""; bad "окно" "приложение не на экране%0A$resumed" ;;
 esac
 
 crash="$(adb logcat -d -b crash 2>/dev/null | grep -A 12 "$PKG" | head -n 30 | oneline)"
@@ -36,11 +36,7 @@ texts=""
 if [ -s ui.xml ]; then
   texts="$(grep -oE '(text|content-desc)="[^"]+"' ui.xml | sed -E 's/^(text|content-desc)="//; s/"$//' | awk 'length > 0' | head -n 40 | tr '\n' '|')"
 fi
-note "экран" "${webview}%0Aтексты: ${texts:-(не удалось прочитать)}"
-case "$texts" in
-  *котик*|*Kitty*) ;;
-  *) echo "::warning title=Эмулятор · сайт::в тексте на экране не нашлось слов со странички — посмотри снимок" ;;
-esac
+note "экран" "${window:-приложение НЕ на экране} ·${webview}%0Aтексты: ${texts:-(прочитать не удалось — смотри снимок)}"
 
 # маленький снимок экрана прямо в заметке (base64), чтобы на него можно было взглянуть
 if adb exec-out screencap -p > shot.png 2>/dev/null && [ -s shot.png ]; then
@@ -54,9 +50,10 @@ try:
     buf = io.BytesIO()
     im.save(buf, 'JPEG', quality=38, optimize=True)
     data = base64.b64encode(buf.getvalue()).decode()
-    size = 3000
+    # у одного шага сборки не больше десяти заметок — режем снимок на несколько крупных частей
+    size = 8000
     parts = [data[i:i + size] for i in range(0, len(data), size)]
-    for n, part in enumerate(parts[:9]):
+    for n, part in enumerate(parts[:7]):
         print(f'::notice title=Эмулятор · снимок {n + 1}/{len(parts)}::{part}')
 except Exception as err:  # noqa: BLE001
     print(f'::warning title=Эмулятор · снимок::{err}')

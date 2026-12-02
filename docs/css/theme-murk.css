@@ -127,6 +127,7 @@
 
 /* ---------- герой: «экран» с артом и диалоговое окно ---------- */
 .theme-murk .hero__art {
+  --focus-y: .4; /* низ кадра прикрыт окном с репликой, поэтому лицо держим повыше */
   aspect-ratio: 4 / 3;
   border-radius: 24px;
   overflow: hidden;
@@ -137,8 +138,7 @@
     0 30px 60px rgba(0, 4, 30, .6);
   background: #0a1a5c;
 }
-.theme-murk .hero__art img {
-  object-position: 50% 0;
+.theme-murk .hero__img {
   transform-origin: 60% 22%;
   animation: art-breathe 14s ease-in-out infinite alternate;
 }
@@ -235,18 +235,18 @@
 .theme-murk .sticker-btn--minus:hover .sticker-btn__label { background: #fbb600; color: #4a2a00; }
 .theme-murk .cooldown { border-radius: 14px; }
 .theme-murk .event__icon { filter: drop-shadow(0 0 8px rgba(60, 150, 255, .5)); }
-.theme-murk .who { border-radius: 14px; }
+.theme-murk .who { border-radius: 14px; --who-edge: #16286f; }
 .theme-murk .icon-btn { border-radius: 14px; }
 .theme-murk .chip { border-radius: 10px; }
 .theme-murk .input { border-radius: 14px; }
 .theme-murk .brand { text-shadow: 0 0 18px rgba(99, 230, 255, .6); }
 .theme-murk .sheet__card { border-color: #9fdcff; box-shadow: 0 0 0 2px #0a1648, 0 30px 80px rgba(0, 0, 0, .6), 0 0 40px rgba(60, 150, 255, .4); border-radius: 22px; }
-.theme-murk .login__card .avatar { --halo: #b9fff0; }
+.theme-murk .presence[data-state='online'] { color: #6ff0c0; }
+.theme-murk .avatar { --dot-edge: #0f1d5e; }
 
 /* планшет и телефон на боку: арт пониже, чтобы наклейки были видны без прокрутки */
 @media (min-width: 600px) and (max-width: 959.98px) {
   .theme-murk .hero__art { aspect-ratio: 16 / 9; width: 100%; max-height: max(42vh, 190px); }
-  .theme-murk .hero__art img { object-position: 50% 21%; }
 }
 @media (min-width: 960px) {
   .theme-murk .hero__art { aspect-ratio: 4 / 5; max-height: calc(100vh - 250px); width: 100%; }

@@ -121,9 +121,7 @@
   animation: rays 40s linear infinite;
 }
 @keyframes rays { to { transform: translate(-50%, -50%) rotate(360deg); } }
-.theme-rere .hero__art img {
-  position: relative;
-  object-fit: contain;
+.theme-rere .hero__img.is-cutout {
   filter: drop-shadow(0 12px 0 rgba(59, 36, 18, .16));
   transform-origin: 50% 100%;
   animation: ibuki-sway 5s ease-in-out infinite;
@@ -132,6 +130,21 @@
   0%, 100% { transform: rotate(-2deg); }
   50% { transform: rotate(2deg) translateY(-1.5%); }
 }
+/* обычная картинка (не вырезанная по контуру) — «фотокарточка-наклейка» */
+.theme-rere .hero--photo .hero__art {
+  width: min(74%, 300px);
+  aspect-ratio: 1 / 1;
+  margin: 10px 0 42px;
+  border: 3px solid var(--line-ink);
+  border-radius: 30px;
+  background: #fffdf6;
+  box-shadow: 0 0 0 6px #fffdf6, 0 0 0 9px var(--line-ink), 0 16px 0 2px rgba(59, 36, 18, .14);
+  overflow: hidden;
+  transform: rotate(-2.5deg);
+  animation: photo-in .6s var(--spring) both;
+}
+@keyframes photo-in { from { transform: rotate(4deg) scale(.9); } }
+.theme-rere .hero--photo .hero__art::before { display: none; }
 .theme-rere .hero__bubble {
   width: 100%;
   margin-top: -30px;
@@ -176,5 +189,6 @@
 
 @media (min-width: 960px) {
   .theme-rere .hero__art { width: min(86%, 430px); margin-top: 14px; }
+  .theme-rere .hero--photo .hero__art { width: min(78%, 400px); margin: 26px 0 56px; }
   .theme-rere .hero__bubble { margin-top: -38px; padding: 20px 26px 24px; }
 }

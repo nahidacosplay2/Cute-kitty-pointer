@@ -1,11 +1,13 @@
 // Страница настройки: один раз подключает общее хранилище очков (Issues репозитория на GitHub).
 
+import { AUTH } from './auth-config.js';
+import { loginWithKey, loginWithPassword, rememberFreshVault } from './auth-flow.js';
 import { PROFILES, SITE_BASE, apiBase, asset, detectRepo } from './config.js';
 import { cryptoAvailable } from './core/crypto.js';
 import { GitHubApi } from './core/github.js';
-import { WrongPasswordError, deriveAppKeys, openToken, unlockUser, userKeyFromPassword } from './core/keys.js';
+import { WrongPasswordError, deriveAppKeys, openToken, pubFingerprint } from './core/keys.js';
 import { SetupError, connectStorage } from './core/storage-setup.js';
-import { discoverVault, rememberVault } from './core/vault.js';
+import { discoverVault } from './core/vault.js';
 import { loadSession } from './session.js';
 import { $, clear, h, replay, svg } from './ui/dom.js';
 import { ambient, burst, centre, clickSparkles, sound } from './ui/fx.js';
@@ -118,9 +120,21 @@ function setLocked(locked) {
   el.stepLogin.classList.toggle('is-done', !locked);
 }
 
-async function signIn(user, userKey) {
-  const { vk } = await unlockUser(user, userKey);
-  auth = { me: user, keys: await deriveAppKeys(vk) };
+/** unlocked — то, что открыл пароль или сохранённый вход: { vk, … } */
+async function signIn(user, unlocked) {
+  auth = { me: user, keys: await deriveAppKeys(unlocked.vk) };
+}
+
+/**
+ * При повторной настройке пароли, сменённые котиками на сайте, остаются в силе — кроме тех, что
+ * относятся к прежнему поколению ключей (если пароли создавали заново через «npm run passwords»).
+ */
+async function keepCurrentEnvelopes(envelopes) {
+  const kept = {};
+  for (const [user, envelope] of Object.entries(envelopes ?? {})) {
+    if (AUTH.users[user] && envelope.for === await pubFingerprint(AUTH.users[user].pub)) kept[user] = envelope;
+  }
+  return Object.keys(kept).length ? kept : null;
 }
 
 function renderLogin() {
@@ -161,7 +175,7 @@ function renderLogin() {
     button.disabled = true;
     error.textContent = '';
     try {
-      await signIn(user, await userKeyFromPassword(user, password.value));
+      await signIn(user, await loginWithPassword(user, password.value));
       renderLogin();
       checkStatus();
     } catch (err) {
@@ -225,10 +239,13 @@ el.form.addEventListener('submit', async (event) => {
       token,
       keys: auth.keys,
       onStep: (name) => { step = name; setProgress(name); },
+      keepEnvelopes: keepCurrentEnvelopes,
     });
     for (const item of el.progress.children) item.className = 'is-done';
     // этот браузер сразу знает, где хранилище; остальные найдут его сами
-    rememberVault(localStorage, repo, { issue: result.issue, token: result.token });
+    const vault = { issue: result.issue, token: result.token };
+    if (result.keys) vault.keys = result.keys;
+    rememberFreshVault(vault);
     el.token.value = '';
     showDone(result);
   } catch (err) {
@@ -276,7 +293,7 @@ async function start() {
     const saved = loadSession(user);
     if (!saved) continue;
     try {
-      await signIn(user, saved);
+      await signIn(user, await loginWithKey(user, saved));
       break;
     } catch (err) {
       if (!(err instanceof WrongPasswordError)) throw err;

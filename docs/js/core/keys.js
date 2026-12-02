@@ -11,6 +11,10 @@
 //
 // Подпись нужна для правила «свои очки менять нельзя»: очки murk записаны в ведомости rere,
 // а подписать её может только тот, кто знает пароль rere.
+//
+// Пароль можно сменить прямо на сайте: те же ключи запираются новым паролем в новый «сейф»
+// (см. buildEnvelope), который кладётся в запись-хранилище. Сайт, увидев такой сейф, прежний
+// пароль этого котика больше не принимает (см. effectiveAuth).
 
 import { AUTH } from '../auth-config.js';
 import {
@@ -62,6 +66,50 @@ export async function loadVerifyKeys(auth = AUTH) {
   const out = {};
   for (const [user, entry] of Object.entries(auth.users)) out[user] = await importVerifyKey(fromB64u(entry.pub));
   return out;
+}
+
+// ---------- смена пароля на сайте ----------
+
+/** Короткий отпечаток открытого ключа котика: по нему видно, для какого поколения ключей сделан сейф. */
+export async function pubFingerprint(pubB64u) {
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', fromB64u(pubB64u));
+  return toB64u(new Uint8Array(hash)).slice(0, 22);
+}
+
+/**
+ * Запирает ключи котика новым паролем. → { envelope, userKey }
+ * envelope — «сейф» для записи-хранилища (см. vault-format.js), userKey — новый личный ключ (для «запомнить меня»).
+ */
+export async function buildEnvelope({ user, password, vk, signPkcs8, n, auth = AUTH }) {
+  const entry = auth.users[user];
+  if (!entry) throw new Error(`unknown user: ${user}`);
+  const salt = randomBytes(16);
+  const userKey = await derivePasswordKey(password, salt, auth.kdf.iterations);
+  const key = await importAesKey(userKey);
+  const envelope = {
+    n,
+    for: await pubFingerprint(entry.pub),
+    salt: toB64u(salt),
+    wrap: await seal(key, vk, vkAad(user)),
+    sign: await seal(key, signPkcs8, signAad(user)),
+  };
+  return { envelope, userKey };
+}
+
+/**
+ * Настройки входа с учётом паролей, сменённых на сайте: если для котика есть подходящий сейф,
+ * он заменяет встроенный (и прежний пароль перестаёт подходить). Сейфы от прежнего поколения
+ * ключей — например, после «npm run passwords» с нуля — не учитываются.
+ */
+export async function effectiveAuth(envelopes, auth = AUTH) {
+  if (!envelopes) return auth;
+  const users = { ...auth.users };
+  for (const [user, entry] of Object.entries(auth.users)) {
+    const env = envelopes[user];
+    if (!env || env.for !== await pubFingerprint(entry.pub)) continue;
+    users[user] = { ...entry, salt: env.salt, wrap: env.wrap, sign: env.sign, n: env.n };
+  }
+  return { ...auth, users };
 }
 
 /** Общий ключ → рабочие ключи приложения. */

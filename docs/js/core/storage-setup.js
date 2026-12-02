@@ -4,7 +4,7 @@
 
 import { ApiError, findVaultIssue } from './github.js';
 import { sealToken } from './keys.js';
-import { VAULT_TITLE, formatVaultBody, sameLogin } from './vault-format.js';
+import { VAULT_TITLE, formatVaultBody, parseVaultBody, sameLogin } from './vault-format.js';
 
 /** Ошибка с понятной человеку причиной: code — ключ для текста в интерфейсе. */
 export class SetupError extends Error {
@@ -35,9 +35,11 @@ const wrap = (err, forbiddenCode) => {
  * @param token    сам токен (будет зашифрован ключом tokenKey)
  * @param keys     { tokenKey } из deriveAppKeys()
  * @param onStep   необязательный колбэк прогресса: ('token' | 'repo' | 'vault' | 'tidy')
- * @returns        { issue, token: зашифрованныйТокен, login, created }
+ * @param keepEnvelopes  что делать с «сейфами» паролей, сменённых на сайте, при повторной настройке:
+ *                 функция (сейфы) → сейфы, которые нужно оставить. По умолчанию остаются все.
+ * @returns        { issue, token: зашифрованныйТокен, login, created, keys: оставшиесяСейфы | null }
  */
-export async function connectStorage({ api, repo, token, keys, onStep = () => {} }) {
+export async function connectStorage({ api, repo, token, keys, onStep = () => {}, keepEnvelopes = (envelopes) => envelopes }) {
   const [owner] = repo.split('/');
 
   onStep('token');
@@ -61,14 +63,18 @@ export async function connectStorage({ api, repo, token, keys, onStep = () => {}
 
   onStep('vault');
   const encrypted = await sealToken(keys.tokenKey, token);
-  const body = formatVaultBody({ token: encrypted });
   let issue;
   let created = false;
+  let envelopes = null;
   try {
     const existing = await findVaultIssue(api, repo);
     if (existing) {
+      // Меняем только ключ доступа. Пароли, которые котики сменили на сайте, остаются в силе.
+      envelopes = (await keepEnvelopes(parseVaultBody(existing.body)?.keys ?? null)) ?? null;
+      const body = formatVaultBody({ token: encrypted, keys: envelopes });
       issue = (await api.request('PATCH', `/repos/${repo}/issues/${existing.number}`, { body: { body } })).data;
     } else {
+      const body = formatVaultBody({ token: encrypted });
       issue = (await api.request('POST', `/repos/${repo}/issues`, { body: { title: VAULT_TITLE, body } })).data;
       created = true;
     }
@@ -86,5 +92,5 @@ export async function connectStorage({ api, repo, token, keys, onStep = () => {}
     await api.request('PUT', `/repos/${repo}/issues/${number}/lock`, { body: { lock_reason: 'resolved' } });
   } catch { /* не критично */ }
 
-  return { issue: number, token: encrypted, login, created };
+  return { issue: number, token: encrypted, login, created, keys: envelopes };
 }

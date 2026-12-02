@@ -1,0 +1,352 @@
+// Проверки того, что сайт делает поверх «ядра»: картинки по времени суток, наведение картинки
+// на главное, «я в сети» и профили котиков с аватарками (js/heroes.js, js/ui/aim.js,
+// js/presence.js, js/people.js). Браузер не нужен: вместо GitHub — игрушечный сервер.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { LocalAlbum, PicCache } from '../docs/js/album.js';
+import { randomBytes } from '../docs/js/core/crypto.js';
+import { GitHubAlbum, GitHubApi, GitHubStore } from '../docs/js/core/github.js';
+import { buildAuthConfig, deriveAppKeys, loadVerifyKeys, unlockUser, userKeyFromPassword } from '../docs/js/core/keys.js';
+import { PART_BYTES, joinBytes } from '../docs/js/core/media.js';
+import { PIC_LIMIT } from '../docs/js/core/profile.js';
+import { sealPulse } from '../docs/js/core/pulse.js';
+import { connectStorage } from '../docs/js/core/storage-setup.js';
+import { LocalStore } from '../docs/js/core/store-local.js';
+import { ALBUM_TITLE } from '../docs/js/core/vault-format.js';
+import { candidatesFor, fitsSlot, pickHero, slotOf } from '../docs/js/heroes.js';
+import { MAX_PIC_BYTES, People, PicTooBigError, TooManyPicsError } from '../docs/js/people.js';
+import { Presence } from '../docs/js/presence.js';
+import { aimPosition } from '../docs/js/ui/aim.js';
+import { createMockGitHub } from './mock-github.mjs';
+
+const OWNER_TOKEN = 'github_pat_OWNER';
+
+const auth = await buildAuthConfig({ passwords: { murk: 'pw-murk', rere: 'pw-rere' }, iterations: 1000 });
+const verifyKeys = await loadVerifyKeys(auth);
+const users = {};
+for (const user of ['murk', 'rere']) {
+  users[user] = await unlockUser(user, await userKeyFromPassword(user, `pw-${user}`, auth), auth);
+}
+const keys = await deriveAppKeys(users.murk.vk);
+
+class MemoryStorage {
+  #m = new Map();
+  getItem(k) { return this.#m.has(k) ? this.#m.get(k) : null; }
+  setItem(k, v) { this.#m.set(k, String(v)); }
+  removeItem(k) { this.#m.delete(k); }
+}
+
+async function world() {
+  const gh = createMockGitHub({ tokens: { [OWNER_TOKEN]: { login: 'kitty-owner', issues: 'write' } } });
+  const api = () => new GitHubApi({ token: OWNER_TOKEN, base: gh.apiBase, fetchImpl: gh.fetch });
+  const repo = gh.repoSlug;
+  const setup = await connectStorage({ api: api(), repo, token: OWNER_TOKEN, keys });
+  return { gh, api, repo, issue: setup.issue };
+}
+
+/** Устройство котика: своё хранилище записей, свой альбом и своя память для картинок. */
+function device(w, user, { store, album } = {}) {
+  const seen = { changes: 0 };
+  const theStore = store ?? new GitHubStore({ api: w.api(), repo: w.repo, issue: w.issue });
+  const people = new People({
+    me: user, signKey: users[user].signKey, verifyKeys, dataKey: keys.dataKey,
+    store: theStore,
+    album: album ?? new GitHubAlbum({ api: w.api(), repo: w.repo }),
+    pics: new PicCache(),
+    onChange: () => { seen.changes += 1; },
+  });
+  /** Как страничка: перечитывает хранилище и отдаёт свежий снимок «людям». */
+  const refresh = async () => {
+    await theStore.list({ force: true });
+    await people.ingest(theStore.snapshot);
+  };
+  return { people, store: theStore, refresh, seen };
+}
+
+const picture = (bytes, type = 'image/webp') => new Blob([bytes], { type });
+const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer());
+const albumParts = (w) => {
+  const album = w.gh.state.issues.find((i) => i.title === ALBUM_TITLE);
+  return album ? w.gh.state.comments.filter((c) => c.issue === album.number) : [];
+};
+
+// ---------------------------------------------------------------- картинки по времени суток
+
+test('время суток: утро 5–11, день 11–17, вечер 17–22, ночь 22–5', () => {
+  const at = (h, m = 0) => slotOf(new Date(2026, 0, 15, h, m));
+  assert.deepEqual([at(4, 59), at(5), at(10, 59), at(11), at(16, 59), at(17), at(21, 59), at(22), at(0), at(3)],
+    ['night', 'morning', 'morning', 'day', 'day', 'evening', 'evening', 'night', 'night', 'night']);
+});
+
+test('картинка для диалога: подходит времени суток, листается по кругу и не бывает пустой', () => {
+  const pics = [
+    { src: 'always' },
+    { src: 'any', when: 'any' },
+    { src: 'night', when: 'night' },
+    { src: 'am-pm', when: ['morning', 'day'] },
+    { src: 'empty-list', when: [] },
+  ];
+  assert.deepEqual(pics.map((p) => fitsSlot(p, 'night')), [true, true, true, false, true]);
+  assert.deepEqual(candidatesFor(pics, 'day').map((p) => p.src), ['always', 'any', 'am-pm', 'empty-list']);
+
+  // по кругу — и вперёд, и «назад» (отрицательный номер смены не ломает выбор)
+  const day = candidatesFor(pics, 'day');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((turn) => pickHero(pics, 'day', turn).src), [...day, day[0], day[1]].map((p) => p.src));
+  assert.equal(pickHero(pics, 'day', -1).src, 'empty-list');
+  assert.equal(pickHero(pics, 'day', 2.9).src, 'am-pm');
+
+  // ни одна не подходит — показываем любые, лишь бы не пусто; картинок нет вовсе — null
+  const onlyNight = [{ src: 'n1', when: 'night' }, { src: 'n2', when: 'night' }];
+  assert.deepEqual(candidatesFor(onlyNight, 'morning'), onlyNight);
+  assert.equal(pickHero(onlyNight, 'morning', 1).src, 'n2');
+  assert.equal(pickHero([], 'day', 0), null);
+});
+
+test('наведение: главное место остаётся в кадре, а картинка закрывает рамку целиком', () => {
+  const covers = (frame, image, pos) => {
+    const scale = Math.max(frame.w / image.w, frame.h / image.h);
+    return pos.x <= 1e-9 && pos.y <= 1e-9
+      && pos.x + image.w * scale >= frame.w - 1e-9 && pos.y + image.h * scale >= frame.h - 1e-9;
+  };
+  const cases = [
+    [{ w: 400, h: 300 }, { w: 900, h: 1800 }], // высокая картинка в широкой рамке
+    [{ w: 300, h: 500 }, { w: 1600, h: 900 }], // широкая — в высокой
+    [{ w: 320, h: 320 }, { w: 320, h: 320 }],  // точно по размеру
+  ];
+  for (const [frame, image] of cases) {
+    for (const focus of [[0, 0], [50, 38], [100, 100], [20, 85]]) {
+      const pos = aimPosition(frame, image, focus);
+      assert.ok(covers(frame, image, pos), `рамка закрыта: ${JSON.stringify({ frame, image, focus, pos })}`);
+      const scale = Math.max(frame.w / image.w, frame.h / image.h);
+      const fx = pos.x + (focus[0] / 100) * image.w * scale;
+      const fy = pos.y + (focus[1] / 100) * image.h * scale;
+      assert.ok(fx >= -1e-9 && fx <= frame.w + 1e-9 && fy >= -1e-9 && fy <= frame.h + 1e-9, 'главное место видно');
+    }
+  }
+  // когда места хватает, главное оказывается точно там, куда целились: по центру и на заданной высоте
+  const pos = aimPosition({ w: 400, h: 300 }, { w: 900, h: 1800 }, [50, 40], 0.5);
+  const scale = 400 / 900;
+  assert.ok(Math.abs(pos.y + 0.4 * 1800 * scale - 150) < 1e-6);
+  assert.equal(pos.x, 0);
+});
+
+// ---------------------------------------------------------------- «я в сети»
+
+test('«я в сети»: вижу напарника, а «ушёл» с другого моего устройства сразу исправляю', async () => {
+  const storage = new MemoryStorage();
+  let clock = Date.now();
+  const make = (me, partner) => {
+    const seen = { changes: 0, gone: 0 };
+    const store = new LocalStore(storage);
+    const presence = new Presence({
+      me, partner, dataKey: keys.dataKey, store, now: () => clock, ttlMs: 200_000,
+      onChange: () => { seen.changes += 1; },
+      onGone: () => { seen.gone += 1; },
+    });
+    const refresh = async () => {
+      await store.list({ force: true });
+      await presence.ingest(store.snapshot);
+    };
+    return { presence, refresh, seen, store };
+  };
+  const phone = make('murk', 'rere');
+  const laptop = make('murk', 'rere');
+  const rere = make('rere', 'murk');
+
+  await rere.refresh();
+  assert.equal(rere.presence.status().state, 'unknown', 'напарник ещё ни разу не заходил');
+
+  await phone.presence.beat(true);
+  await rere.refresh();
+  assert.equal(rere.presence.status().state, 'online');
+  assert.equal(rere.seen.changes, 1);
+  await rere.refresh();
+  assert.equal(rere.seen.changes, 1, 'та же отметка — не новость');
+
+  // свою собственную отметку «я тут» телефон за уход не принимает; ноутбук — тоже
+  await phone.refresh();
+  await laptop.refresh();
+  assert.deepEqual([phone.seen.gone, laptop.seen.gone], [0, 0]);
+
+  // телефон закрыли — он успел сказать «я ушёл», но ноутбук-то открыт
+  await phone.presence.beat(false);
+  await rere.refresh();
+  assert.equal(rere.presence.status().state, 'offline');
+  await laptop.refresh();
+  assert.equal(laptop.seen.gone, 1, 'ноутбук заметил чужое «ушёл»');
+  await laptop.refresh();
+  assert.equal(laptop.seen.gone, 1, '…и не повторяется');
+  await laptop.presence.beat(true);
+  await rere.refresh();
+  assert.equal(rere.presence.status().state, 'online');
+
+  // отметка «протухает», если её давно не обновляли (страничку закрыли без прощания)
+  clock = Date.now() + 200_001;
+  assert.equal(rere.presence.status().state, 'offline');
+  assert.ok(rere.presence.status().at > 0, 'известно, когда котик был в последний раз');
+
+  // отметку, зашифрованную чужим ключом или от чужого имени, не принимаем
+  const stranger = await deriveAppKeys(randomBytes(32));
+  await rere.store.writeRecord('pulse', 'murk', 'murk', await sealPulse(stranger.dataKey, 'murk', true));
+  clock = Date.now();
+  const before = rere.seen.changes;
+  await rere.refresh();
+  assert.equal(rere.seen.changes, before);
+  await rere.store.writeRecord('pulse', 'murk', 'murk', await sealPulse(keys.dataKey, 'rere', true));
+  await rere.refresh();
+  assert.equal(rere.seen.changes, before);
+});
+
+// ---------------------------------------------------------------- профили и картинки
+
+test('профиль: имя и аватарку видит напарник, картинка приходит целой и зашифрованной', async () => {
+  const w = await world();
+  const murk = device(w, 'murk');
+  const rere = device(w, 'rere');
+
+  await murk.people.setName('  Мурк \n ⚡ ');
+  assert.equal(murk.people.name('murk'), 'Мурк ⚡');
+  assert.equal(murk.people.name('rere'), 'rere', 'без своего имени — обычный ник');
+
+  const face = randomBytes(3000);
+  await murk.people.setAvatar(picture(face), { w: 256, h: 256 });
+  const mine = murk.people.profile('murk');
+  assert.equal(mine.avatar.refs.length, 1);
+  assert.equal(mine.seq, 2);
+  assert.equal(albumParts(w).length, 1);
+  assert.ok(!JSON.stringify(w.gh.state).includes('Мурк'), 'имени в открытом виде нет нигде');
+
+  await rere.refresh();
+  assert.equal(rere.seen.changes, 1);
+  assert.deepEqual(rere.people.names(), { murk: 'Мурк ⚡', rere: 'rere' });
+  const theirs = rere.people.profile('murk').avatar;
+  assert.deepEqual(theirs, mine.avatar);
+  assert.match(await rere.people.url(theirs), /^blob:/);
+  assert.equal(await rere.people.url(theirs), await rere.people.url(theirs), 'второй раз не скачиваем');
+  assert.deepEqual(await bytesOf(await rere.people.pics.get(theirs.sha)), face);
+
+  // большая картинка делится на кусочки; новая аватарка убирает кусочки прежней
+  const big = joinBytes([randomBytes(PART_BYTES), randomBytes(PART_BYTES), randomBytes(777)]);
+  await murk.people.setAvatar(picture(big, 'image/jpeg'), { w: 256, h: 256 });
+  await new Promise((resolve) => setTimeout(resolve, 50)); // прежние кусочки убираются в фоне
+  assert.equal(murk.people.profile('murk').avatar.refs.length, 3);
+  assert.equal(albumParts(w).length, 3);
+  await rere.refresh();
+  const next = rere.people.profile('murk').avatar;
+  await rere.people.url(next);
+  assert.deepEqual(await bytesOf(await rere.people.pics.get(next.sha)), big);
+
+  // «вернуть обычную» — и альбом снова пуст
+  await murk.people.clearAvatar();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(murk.people.profile('murk').avatar, null);
+  assert.equal(albumParts(w).length, 0);
+  await rere.refresh();
+  assert.equal(rere.people.profile('murk').avatar, null);
+
+  // rere не может переписать профиль murk: её подпись под чужим профилем не принимается
+  const forger = device(w, 'rere');
+  forger.people.me = 'murk'; // притворяется, но ключ-то у неё свой
+  await assert.rejects(forger.people.setName('вредина'));
+  await rere.refresh();
+  assert.equal(rere.people.name('murk'), 'Мурк ⚡');
+});
+
+test('картинки для диалога: время суток, лимит, слишком большие и подменённые', async () => {
+  const w = await world();
+  const murk = device(w, 'murk');
+
+  const first = await murk.people.addPic(picture(randomBytes(2000)), { w: 800, h: 1000, when: 'night', focus: [40, 30] });
+  assert.equal(first.when, 'night');
+  assert.deepEqual(first.focus, [40, 30]);
+  await murk.people.setPicWhen(first.id, 'any');
+  assert.equal('when' in murk.people.profile('murk').pics[0], false, '«всегда» — это просто без пометки');
+  await murk.people.setPicWhen(first.id, 'morning');
+  assert.equal(murk.people.profile('murk').pics[0].when, 'morning');
+  await murk.people.setBuiltins(false);
+  assert.equal(murk.people.profile('murk').builtins, false);
+
+  // слишком большая картинка не оставляет после себя кусочков
+  const partsBefore = albumParts(w).length;
+  await assert.rejects(murk.people.addPic(picture(new Uint8Array(MAX_PIC_BYTES + 1)), { w: 10, h: 10 }), PicTooBigError);
+  assert.equal(albumParts(w).length, partsBefore);
+
+  // лимит
+  for (let i = 1; i < PIC_LIMIT; i++) await murk.people.addPic(picture(randomBytes(500 + i)), { w: 100, h: 100 });
+  assert.equal(murk.people.canAddPic(), false);
+  await assert.rejects(murk.people.addPic(picture(randomBytes(100)), { w: 100, h: 100 }), TooManyPicsError);
+  assert.equal(albumParts(w).length, PIC_LIMIT, 'лишняя картинка в альбом не попала');
+
+  // удаление убирает и кусочки
+  await murk.people.removePic(first.id);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(murk.people.profile('murk').pics.length, PIC_LIMIT - 1);
+  assert.equal(albumParts(w).length, PIC_LIMIT - 1);
+
+  // кусочек подменили (или перепутали с кусочком другой картинки) — картинка не открывается
+  const [a, b] = murk.people.profile('murk').pics;
+  const comment = (ref) => w.gh.state.comments.find((c) => c.id === ref);
+  [comment(a.refs[0]).body, comment(b.refs[0]).body] = [comment(b.refs[0]).body, comment(a.refs[0]).body];
+  const other = device(w, 'rere');
+  await other.refresh();
+  await assert.rejects(other.people.url(a));
+  await assert.rejects(other.people.url(b));
+});
+
+test('профиль: откат и пропажа в хранилище чинятся сами, память устройства показывает имя без сети', async () => {
+  const w = await world();
+  const memory = new MemoryStorage();
+  const remember = { get: (user) => memory.getItem(user), set: (user, blob) => memory.setItem(user, blob) };
+  const murk = device(w, 'murk');
+  murk.people.memory = remember;
+
+  await murk.people.setName('Первое');
+  const profileComment = () => w.gh.state.comments.find((c) => c.body.includes('kitty-profile:murk'));
+  const old = profileComment().body;
+  await murk.people.setName('Второе');
+
+  // кто-то вернул в хранилище старую запись — моё устройство возвращает на место свежую
+  profileComment().body = old;
+  await murk.refresh();
+  assert.equal(murk.people.name('murk'), 'Второе');
+  const rere = device(w, 'rere');
+  await rere.refresh();
+  assert.equal(rere.people.name('murk'), 'Второе');
+
+  // запись удалили совсем — создаём заново
+  w.gh.state.comments.splice(w.gh.state.comments.indexOf(profileComment()), 1);
+  await murk.refresh();
+  await rere.refresh();
+  assert.equal(rere.people.name('murk'), 'Второе');
+  assert.equal(w.gh.state.comments.filter((c) => c.body.includes('kitty-profile:murk')).length, 1);
+
+  // новое устройство без сети: имя берётся из памяти (но только подлинное)
+  const offline = device(w, 'murk');
+  offline.people.memory = remember;
+  await offline.people.restoreFromMemory();
+  assert.equal(offline.people.name('murk'), 'Второе');
+  memory.setItem('murk', 'мусор');
+  const junk = device(w, 'murk');
+  junk.people.memory = remember;
+  await junk.people.restoreFromMemory();
+  assert.equal(junk.people.name('murk'), 'murk');
+});
+
+test('демо-режим: профиль и картинки живут в этом браузере', async () => {
+  const storage = new MemoryStorage();
+  const album = new LocalAlbum();
+  const murk = device(null, 'murk', { store: new LocalStore(storage), album });
+  const rere = device(null, 'rere', { store: new LocalStore(storage), album });
+
+  const face = randomBytes(1500);
+  await murk.people.setName('Мурк');
+  await murk.people.setAvatar(picture(face), { w: 256, h: 256 });
+  assert.ok(!storage.getItem('gkp.demo.profile.murk').includes('Мурк'), 'и в демо профиль зашифрован');
+
+  await rere.refresh();
+  assert.equal(rere.people.name('murk'), 'Мурк');
+  const avatar = rere.people.profile('murk').avatar;
+  await rere.people.url(avatar);
+  assert.deepEqual(await bytesOf(await rere.people.pics.get(avatar.sha)), face);
+});

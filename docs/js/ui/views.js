@@ -4,18 +4,70 @@
 import { PROFILES, STICKERS, asset } from '../config.js';
 import { NOTE_LIMIT } from '../core/ledger.js';
 import { NOTE_CHIPS, T, formatAgo, formatCountdown, formatScore, rankOf } from '../text.js';
+import { aimPosition } from './aim.js';
 import { $, clear, h, reducedMotion, replay, svg } from './dom.js';
-import { HALOS, ICONS } from './icons.js';
+import { ICONS } from './icons.js';
+
+// ---------------------------------------------------------------- имена и аватарки
+// Имя и аватарку котик может поменять в настройках, поэтому все места, где они показаны,
+// помечены (data-name / data-face) и обновляются разом.
+
+const names = { murk: PROFILES.murk.nick, rere: PROFILES.rere.nick };
+const faces = { murk: null, rere: null }; // null — обычная аватарка персонажа
+
+export const nameOf = (user) => names[user];
+const defaultFace = (user, sad = false) => asset(sad ? PROFILES[user].faceSad : PROFILES[user].face);
+const faceOf = (user) => faces[user] ?? defaultFace(user);
+
+/** Элемент с именем котика: сам обновится, когда имя поменяют. */
+export function nameEl(user, tag = 'span', props = {}) {
+  return h(tag, { ...props, 'data-name': user }, names[user]);
+}
+
+/** next: { murk, rere } — пустое имя означает «как раньше» (ник). → true, если что-то изменилось */
+export function setNames(next) {
+  let changed = false;
+  for (const user of Object.keys(names)) {
+    const value = next?.[user] || PROFILES[user].nick;
+    if (value === names[user]) continue;
+    names[user] = value;
+    changed = true;
+    for (const el of document.querySelectorAll(`[data-name="${user}"]`)) el.textContent = value;
+  }
+  return changed;
+}
+
+/** url — адрес своей аватарки или null (вернуть обычную). */
+export function setFace(user, url) {
+  faces[user] = url || null;
+  refreshFaces(document, user);
+}
+
+/**
+ * Проставляет нынешние аватарки всем картинкам внутри root. Нужно тем, кто на время убирал
+ * свою разметку со странички (её setFace не видит) и теперь возвращает обратно.
+ */
+export function refreshFaces(root = document, only = null) {
+  for (const el of root.querySelectorAll('img[data-face]')) {
+    const user = el.dataset.face;
+    if (only && user !== only) continue;
+    if (!(user in faces)) continue;
+    const src = faceOf(user);
+    if (el.getAttribute('src') !== src) el.src = src;
+  }
+}
 
 /** Круглая аватарка с нимбом. */
 export function avatar(who, { size = '', sad = false } = {}) {
   const p = PROFILES[who];
   return h('div', { class: `avatar ${size}`.trim(), 'data-who': who },
-    h('div', { class: 'avatar__halo' }, svg(HALOS[who])),
+    h('img', {
+      class: 'avatar__halo', src: asset(p.halo.src), width: p.halo.width, height: p.halo.height, alt: '', draggable: 'false',
+    }),
     h('div', { class: 'avatar__ring' },
       h('img', {
-        class: 'avatar__img', src: asset(sad ? p.faceSad : p.face), alt: `${p.character} — аватарка ${p.nick}`,
-        width: 192, height: 192, draggable: 'false', decoding: 'async',
+        class: 'avatar__img', 'data-face': who, src: sad ? defaultFace(who, true) : faceOf(who),
+        alt: `${p.character} — аватарка ${p.nick}`, width: 192, height: 192, draggable: 'false', decoding: 'async',
       })));
 }
 
@@ -155,7 +207,7 @@ export function confirmDialog({ partner }) {
     const kind = delta > 0 ? 'plus' : 'minus';
     img.src = asset(STICKERS[kind]);
     const [before, , after] = kind === 'plus' ? T.confirmPlus(partner) : T.confirmMinus(partner);
-    clear(title).append(before, h('b', null, partner), after);
+    clear(title).append(before, h('b', null, nameOf(partner)), after);
     note.value = '';
     clear(chips).append(...NOTE_CHIPS[kind].map((text) => h('button', {
       class: 'chip', type: 'button', onClick: () => { note.value = text; ok.focus(); },
@@ -233,11 +285,11 @@ const HISTORY_SHORT = 6;
 /**
  * @param me        кто вошёл
  * @param speaker   имя персонажа, который «говорит» в облачке
- * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, retry() }
+ * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, settings(), nextHero() }
  */
 export function mainView({ me, speaker, typewriter, on }) {
   const profile = PROFILES[me];
-  const partner = PROFILES[profile.to];
+  const partner = profile.to; // чьи очки я меняю
   const { minus } = profile; // знак «минус», который есть в шрифте темы
   const typing = { timer: 0 };
   let historyOpen = false;
@@ -256,35 +308,69 @@ export function mainView({ me, speaker, typewriter, on }) {
   soundBtn.addEventListener('click', () => setSoundIcon(on.toggleSound()));
   const logoutBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.logout, title: T.logout, onClick: on.logout }, svg(ICONS.logout));
 
+  // «я» в шапке — это кнопка настроек: аватарка (с огоньком связи), имя и шестерёнка
+  const whoBtn = h('button', { class: 'who', type: 'button', title: T.settings, 'aria-label': T.settings, onClick: on.settings },
+    h('span', { class: 'who__face' }, h('img', { 'data-face': me, src: faceOf(me), alt: '', width: 34, height: 34 }), syncDot),
+    nameEl(me),
+    svg(ICONS.gear, 'who__gear'));
   const top = h('header', { class: 'top' },
     h('a', { class: 'brand', href: asset('?choose'), title: T.switchKitty },
       sticker('plus', { width: 46, height: 45 }), h('span', null, 'Good Kitty', h('br'), 'Points')),
-    h('div', { class: 'top__actions' },
-      h('span', { class: 'who' }, h('img', { src: asset(profile.face), alt: '', width: 34, height: 34 }), h('span', null, me), syncDot),
-      soundBtn, logoutBtn));
+    h('div', { class: 'top__actions' }, whoBtn, soundBtn, logoutBtn));
 
-  // --- герой
+  // --- герой: две картинки одна над другой, чтобы плавно сменять их
   const line = h('p', { class: 'hero__line' });
+  const heroAlt = `${profile.character} из Blue Archive`;
+  const heroImg = () => h('img', { class: 'hero__img', alt: '', draggable: 'false', decoding: 'async' });
+  const heroLayers = [heroImg(), heroImg()];
+  const heroPics = new WeakMap(); // какая картинка в каком слое — чтобы заново «навести» её при смене размеров окна
+  let heroFront = -1; // какая из двух картинок сейчас видна (-1 — ещё никакая)
+  let heroSrc = '';
+
+  /**
+   * Наводит картинку на главное: точка focus (обычно лицо) встаёт туда, где её хорошо видно, —
+   * по центру, а если низ кадра прикрыт окошком с репликой, то повыше (см. --focus-y в стилях).
+   */
+  const aimHero = (layer) => {
+    const pic = heroPics.get(layer);
+    const fw = art.clientWidth;
+    const fh = art.clientHeight;
+    const iw = pic?.width || layer.naturalWidth;
+    const ih = pic?.height || layer.naturalHeight;
+    if (!pic || pic.cutout || !fw || !fh || !iw || !ih) {
+      layer.style.objectPosition = '';
+      return;
+    }
+    const aimY = Number(getComputedStyle(art).getPropertyValue('--focus-y')) || 0.5;
+    const at = aimPosition({ w: fw, h: fh }, { w: iw, h: ih }, pic.focus, aimY);
+    layer.style.objectPosition = `${at.x.toFixed(1)}px ${at.y.toFixed(1)}px`;
+  };
+  const heroResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => heroLayers.forEach(aimHero)) : null;
+  const art = h('div', { class: 'hero__art', role: 'button', tabindex: '0', title: T.nextHero, 'aria-label': T.nextHero }, ...heroLayers);
+  heroResize?.observe(art);
+  art.addEventListener('click', () => on.nextHero());
+  art.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    on.nextHero();
+  });
   const hero = h('section', { class: 'hero', 'aria-label': speaker },
-    h('div', { class: 'hero__art' }, h('img', {
-      src: asset(profile.hero.src), width: profile.hero.width, height: profile.hero.height,
-      alt: `${profile.character} из Blue Archive`, draggable: 'false', fetchpriority: 'high',
-    })),
-    h('div', { class: 'hero__bubble', 'data-speaker': speaker }, h('p', { class: 'hero__hello' }, `Привет, ${me}!`), line));
+    art,
+    h('div', { class: 'hero__bubble', 'data-speaker': speaker }, h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line));
 
   // --- плашка
   const banner = h('div', { class: 'banner', hidden: true, role: 'status' });
 
   // --- подарить / забрать
   const partnerNum = h('span', { class: 'score__num' }, '0');
-  const partnerAvatar = avatar(partner.nick);
+  const partnerAvatar = avatar(partner);
+  const stickerLabel = (kind) => (kind === 'plus'
+    ? `Подарить ${nameOf(partner)} плюс одно очко`
+    : `Забрать у ${nameOf(partner)} одно очко`);
   const stickerButton = (kind, delta) => {
-    const btn = h('button', {
-      class: `sticker-btn sticker-btn--${kind}`, type: 'button',
-      'aria-label': kind === 'plus' ? `Подарить ${partner.nick} плюс одно очко` : `Забрать у ${partner.nick} одно очко`,
-    },
-    h('span', { class: 'sticker-btn__img' }, sticker(kind)),
-    h('span', { class: 'sticker-btn__label' }, kind === 'plus' ? T.give : T.take));
+    const btn = h('button', { class: `sticker-btn sticker-btn--${kind}`, type: 'button', 'aria-label': stickerLabel(kind) },
+      h('span', { class: 'sticker-btn__img' }, sticker(kind)),
+      h('span', { class: 'sticker-btn__label' }, kind === 'plus' ? T.give : T.take));
     btn.addEventListener('click', () => on.give(delta, btn));
     return btn;
   };
@@ -299,10 +385,26 @@ export function mainView({ me, speaker, typewriter, on }) {
     ringIcon);
   const cooldown = h('div', { class: 'cooldown is-ready' }, ring, coolTitle, coolText);
 
+  // «в сети» / «последний визит — …»
+  const presence = h('p', { class: 'presence', hidden: true });
+  let presenceInfo = null;
+  const paintPresence = (now) => {
+    const info = presenceInfo;
+    const known = info && info.state !== 'unknown';
+    presence.hidden = !known;
+    partnerAvatar.classList.toggle('is-online', Boolean(known && info.state === 'online'));
+    if (!known) return;
+    presence.dataset.state = info.state;
+    presence.textContent = info.state === 'online' ? T.online : T.lastSeen(formatAgo(info.at, now));
+  };
+
   const give = h('section', { class: 'card give', 'aria-labelledby': 'give-name' },
     h('header', { class: 'give__head' },
       partnerAvatar,
-      h('div', { class: 'give__who' }, h('p', { class: 'eyebrow' }, T.partnerPoints), h('h2', { class: 'give__name', id: 'give-name' }, partner.nick)),
+      h('div', { class: 'give__who' },
+        h('p', { class: 'eyebrow' }, T.partnerPoints),
+        nameEl(partner, 'h2', { class: 'give__name', id: 'give-name' }),
+        presence),
       h('div', { class: 'score', 'aria-live': 'polite', 'aria-label': T.pointsLabel }, partnerNum)),
     h('div', { class: 'stickers' }, plusBtn, minusBtn),
     cooldown);
@@ -322,7 +424,7 @@ export function mainView({ me, speaker, typewriter, on }) {
       rank,
       h('div', { class: 'meter', role: 'presentation' }, meterBar),
       toNext,
-      h('p', { class: 'mine__hint' }, T.mineHint(partner.nick))));
+      h('p', { class: 'mine__hint' }, T.mineHint[0], nameEl(partner), T.mineHint[1])));
 
   // --- история
   const list = h('ol', { class: 'history__list' });
@@ -337,9 +439,9 @@ export function mainView({ me, speaker, typewriter, on }) {
     h('div', { class: 'history__head' }, h('h2', { id: 'history-title' }, T.history)),
     list, empty, more);
 
-  const [made, forWhom] = T.footer;
+  const [made, forWhom, and] = T.footer;
   const foot = h('footer', { class: 'foot' },
-    made, svg(ICONS.heart, 'heart'), forWhom, ' · ',
+    made, svg(ICONS.heart, 'heart'), forWhom, nameEl('murk'), and, nameEl('rere'), ' · ',
     h('a', { href: asset('?choose') }, T.switchKitty));
 
   const root = h('div', { class: 'shell' },
@@ -364,10 +466,10 @@ export function mainView({ me, speaker, typewriter, on }) {
         sticker(kind, { class: 'event__icon', width: 44, height: 43 }),
         h('div', { class: 'event__body' },
           h('span', { class: 'event__who' },
-            h('span', { class: e.by === me ? 'is-me' : '' }, e.by),
+            nameEl(e.by, 'span', { class: e.by === me ? 'is-me' : '' }),
             h('span', { class: 'sr-only' }, ' для '),
             svg(ICONS.arrow, 'arrow'),
-            h('span', { class: e.to === me ? 'is-me' : '' }, e.to)),
+            nameEl(e.to, 'span', { class: e.to === me ? 'is-me' : '' })),
           e.n ? h('span', { class: 'event__note' }, `«${e.n}»`) : null,
           h('time', { class: 'event__time', datetime: new Date(e.t).toISOString(), 'data-t': String(e.t) }, formatAgo(e.t, now))),
         h('span', { class: 'event__delta' }, e.d > 0 ? '+1' : `${minus}1`)));
@@ -417,6 +519,45 @@ export function mainView({ me, speaker, typewriter, on }) {
     /** Раз в полминуты освежаем подписи «5 минут назад». */
     refreshTimes(now) {
       for (const el of list.querySelectorAll('time[data-t]')) el.textContent = formatAgo(Number(el.dataset.t), now);
+      paintPresence(now);
+    },
+
+    /** info: { state: 'online' | 'offline' | 'unknown', at } — когда напарника видели в последний раз */
+    setPresence(info, now) {
+      presenceInfo = info;
+      paintPresence(now);
+    },
+
+    /** Имена поменялись — обновляем подписи, которые не обновляются сами. */
+    namesChanged() {
+      plusBtn.setAttribute('aria-label', stickerLabel('plus'));
+      minusBtn.setAttribute('aria-label', stickerLabel('minus'));
+    },
+
+    /**
+     * Картинка в окошке с репликами; сменяется плавно.
+     * pic: { src, width, height, focus: [x, y] | undefined, cutout: bool }
+     */
+    async setHero(pic) {
+      if (!pic || pic.src === heroSrc) return;
+      heroSrc = pic.src;
+      const first = heroFront < 0;
+      const next = heroLayers[first ? 0 : 1 - heroFront];
+      next.src = pic.src;
+      next.alt = heroAlt;
+      heroPics.set(next, pic);
+      next.classList.toggle('is-cutout', Boolean(pic.cutout));
+      if (!first) {
+        try { await next.decode(); } catch { /* покажем как получится */ }
+        if (heroSrc !== pic.src) return; // пока грузили, уже попросили другую
+      } else if (!pic.width) {
+        next.addEventListener('load', () => aimHero(next), { once: true });
+      }
+      hero.classList.toggle('hero--photo', !pic.cutout);
+      for (const layer of heroLayers) layer.classList.toggle('is-on', layer === next);
+      heroFront = heroLayers.indexOf(next);
+      aimHero(next);
+      requestAnimationFrame(() => aimHero(next)); // рамка могла сменить размер вместе с видом картинки
     },
 
     /** left — сколько мс осталось ждать; total — длина паузы. */
@@ -466,6 +607,7 @@ export function mainView({ me, speaker, typewriter, on }) {
 
     destroy() {
       clearInterval(typing.timer);
+      heroResize?.disconnect();
     },
   };
 }

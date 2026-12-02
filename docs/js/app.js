@@ -1,22 +1,34 @@
-// Страничка одного котика (murk или rere): вход по паролю, очки, +1 / −1 раз в 30 минут.
+// Страничка одного котика (murk или rere): вход по паролю, очки, +1 / −1 раз в 30 минут,
+// а ещё — кто в сети, свои имя, аватарка и картинки.
 
+import { PicCache } from './album.js';
+import {
+  MIN_PASSWORD, changePassword, keyStillFits, loginWithKey, loginWithPassword, rememberFreshVault, vaultFreshAt,
+} from './auth-flow.js';
 import { CONFIG, PROFILES, SITE_BASE, STICKERS, asset } from './config.js';
-import { linkProblem, openBook } from './connection.js';
+import { linkProblem, openBook, profileMemory } from './connection.js';
 import { now, syncClock } from './core/clock.js';
 import { cryptoAvailable } from './core/crypto.js';
-import { WrongPasswordError, deriveAppKeys, loadVerifyKeys, unlockUser, userKeyFromPassword } from './core/keys.js';
-import { CooldownError } from './core/ledger.js';
-import { clearSession, loadSession, saveSession } from './session.js';
+import { ApiError, readVault } from './core/github.js';
+import { WrongPasswordError, deriveAppKeys, loadVerifyKeys } from './core/keys.js';
+import { CooldownError, USERS } from './core/ledger.js';
+import { PIC_LIMIT } from './core/profile.js';
+import { candidatesFor, pickHero, slotOf } from './heroes.js';
+import { MAX_PIC_BYTES, People, PicTooBigError, TooManyPicsError } from './people.js';
+import { Presence } from './presence.js';
+import { clearSession, isRemembered, loadSession, saveSession } from './session.js';
 import { T, formatCountdown, formatWait, voice as makeVoice } from './text.js';
 import { $, clear, h, replay } from './ui/dom.js';
 import { ambient, burst, buzz, centre, clickSparkles, crumble, floatText, fly, sound } from './ui/fx.js';
+import { settingsSheet } from './ui/settings.js';
 import { toast } from './ui/toast.js';
-import { bootView, confirmDialog, loginView, mainView } from './ui/views.js';
+import { bootView, confirmDialog, loginView, mainView, nameOf, setFace, setNames } from './ui/views.js';
 
 const me = document.body.dataset.user;
 const profile = PROFILES[me];
 const partner = profile.to;
-const voice = makeVoice(me, { me, partner });
+// имена берём каждый раз свежие: их можно поменять в настройках
+const voice = makeVoice(me, () => ({ me: nameOf(me), partner: nameOf(partner) }));
 
 const appEl = $('#app');
 const toastsEl = $('#toasts');
@@ -24,6 +36,8 @@ const fxEl = $('#fx');
 const notify = (spec) => toast(toastsEl, spec);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const baseTitle = document.title;
+const pageTitle = () => `${nameOf(me)} · ${T.brand}`;
+const builtinHeroes = profile.heroes.map((pic) => ({ ...pic, src: asset(pic.src) }));
 
 sound.wave = profile.wave;
 ambient($('#ambient'), me === 'murk'
@@ -45,7 +59,7 @@ async function start() {
   const saved = loadSession(me);
   if (saved) {
     try {
-      return await enter(await unlockUser(me, saved), { greet: false });
+      return await enter({ ...(await loginWithKey(me, saved)), userKey: saved }, { greet: false });
     } catch (err) {
       if (!(err instanceof WrongPasswordError)) throw err;
       clearSession(me); // пароль с тех пор сменили — попросим ввести заново
@@ -62,9 +76,8 @@ function showLogin() {
       sound.unlock();
       const startedAt = performance.now();
       try {
-        const userKey = await userKeyFromPassword(me, password);
-        const unlocked = await unlockUser(me, userKey);
-        saveSession(me, userKey, { remember });
+        const unlocked = await loginWithPassword(me, password);
+        saveSession(me, unlocked.userKey, { remember });
         sound.play('hello');
         await enter(unlocked, { greet: true });
         return true;
@@ -85,35 +98,58 @@ function showLogin() {
 
 // ============================================================ главная
 
-async function enter({ vk, signKey }, { greet }) {
+async function enter({ vk, signKey, userKey }, { greet }) {
   const [keys, verifyKeys] = await Promise.all([deriveAppKeys(vk), loadVerifyKeys()]);
   const session = { me, keys, signKey, verifyKeys };
 
   const state = {
     session,
+    userKey,             // личный ключ: по нему замечаем, что пароль сменили на другом устройстве
     book: null,
     mode: null,          // 'shared' | 'demo' | 'locked' | 'unknown'
     scope: null,
+    link: null,          // { api, repo, issue } — общее хранилище (для смены пароля и сверки)
     problem: null,       // null | 'offline' | 'rate' | 'broken'
     busy: false,
     alive: true,
     syncing: null,
     probedAt: 0,         // когда в последний раз искали хранилище (см. mayProbe)
+    vaultCheckedAt: 0,   // когда в последний раз сверялись с записью-хранилищем (см. checkVault)
     wasCooling: null,
     lineHoldUntil: 0,
     title: '',
     timers: [],
     cleanup: [],
+    people: null,        // профили обоих котиков
+    presence: null,      // кто в сети
+    pics: new PicCache(),
+    faceKeys: { murk: null, rere: null }, // какая аватарка сейчас показана у каждого
+    partnerState: null,  // 'online' | 'offline' | 'unknown' — чтобы заметить, как напарник пришёл
+    heroTurn: 0,         // сколько раз котик сам пролистал картинку
+    heroPics: builtinHeroes,
+    heroEntries: new Map(), // свои картинки для диалога: отпечаток → { src, … }
+    heroShown: false,
   };
 
   const confirm = confirmDialog({ partner });
+  const settings = settingsSheet({ me, on: settingsHandlers(state), picBytes: MAX_PIC_BYTES - 4000, minPassword: MIN_PASSWORD });
   const view = mainView({
     me,
     speaker: voice.speaker,
     typewriter: me === 'murk',
     on: {
       give: (delta, button) => onGive(state, view, confirm, delta, button),
-      logout: () => logout(state, view),
+      logout: () => logout(state),
+      settings: () => {
+        sound.play('tap');
+        syncSettings(state);
+        settings.open();
+      },
+      nextHero: () => {
+        state.heroTurn += 1;
+        updateHero(state);
+        sound.play('tap');
+      },
       toggleSound: () => {
         sound.set(!sound.enabled);
         sound.unlock();
@@ -123,12 +159,15 @@ async function enter({ vk, signKey }, { greet }) {
     },
   });
   state.view = view;
+  state.settings = settings;
   view.setSoundIcon(sound.enabled);
   view.setSync('wait');
   view.setCooldown(0, CONFIG.cooldownMs);
+  updateHero(state);
   show(view.root);
-  appEl.append(confirm.dialog);
-  say(state, greet ? voice.say('welcome') : voice.say('idle'), 6000);
+  appEl.append(confirm.dialog, settings.dialog);
+  // после входа — приветствие, а если котика узнали сами — реплика про нынешнее время суток
+  say(state, voice.say(greet ? 'welcome' : slotOf()), 6000);
 
   // Часы сверяем с сервером, чтобы 30 минут были честными, даже если на телефоне время сбито.
   await Promise.race([syncClock(new URL('vault.json', SITE_BASE).href), sleep(2500)]);
@@ -141,9 +180,16 @@ async function enter({ vk, signKey }, { greet }) {
   every(250, () => tickCooldown(state));
   every(30_000, () => view.refreshTimes(now()));
   every(11_000, () => {
-    if (!document.hidden && Date.now() > state.lineHoldUntil) say(state, voice.say('idle'));
+    if (!document.hidden && Date.now() > state.lineHoldUntil) say(state, voice.chat(slotOf()));
+  });
+  every(20_000, () => {
+    updateHero(state);
+    applyPresence(state); // отметка напарника могла «протухнуть»
   });
   every(10 * 60_000, () => syncClock(new URL('vault.json', SITE_BASE).href));
+  every(CONFIG.pulseMs, () => {
+    if (!document.hidden) pulse(state, true);
+  });
   pollLoop(state);
 
   const listen = (target, type, fn) => {
@@ -152,10 +198,13 @@ async function enter({ vk, signKey }, { greet }) {
   };
   const wake = () => sync(state, { eager: true });
   listen(document, 'visibilitychange', () => {
+    // свернули страничку — говорим «я ушёл», вернулись — «я тут»
+    pulse(state, !document.hidden, { keepalive: document.hidden });
     if (document.hidden) return;
     announceNews(state); // новости, пришедшие, пока вкладка была свёрнута
     wake();
   });
+  listen(window, 'pagehide', () => pulse(state, false, { keepalive: true }));
   listen(window, 'online', wake);
   listen(window, 'focus', wake);
   listen(window, 'storage', (e) => {
@@ -165,8 +214,8 @@ async function enter({ vk, signKey }, { greet }) {
         state.probedAt = 0;
         wake();
       });
-    } else if (e.key?.startsWith('gkp.demo.ledger.')) {
-      sync(state); // демо-режим: другая вкладка этого же браузера изменила очки
+    } else if (e.key?.startsWith('gkp.demo.')) {
+      sync(state); // демо-режим: другая вкладка этого же браузера что-то изменила
     }
   });
 }
@@ -175,6 +224,56 @@ function say(state, text, holdMs = 0) {
   state.view.say(text);
   if (holdMs) state.lineHoldUntil = Date.now() + holdMs;
 }
+
+// ---------- картинка в окошке с репликами ----------
+
+/** Зависит от времени суток и сменяется раз в CONFIG.heroMs (или когда котик нажал на неё). */
+function updateHero(state) {
+  const slot = slotOf();
+  const pick = pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn);
+  if (!pick) return;
+  if (pick.src) {
+    state.heroShown = true;
+    state.view.setHero(pick);
+    return;
+  }
+  // Своя картинка ещё не скачана и не расшифрована: начинаем, а пока показываем что-нибудь готовое.
+  if (!pick.loading && state.people) {
+    pick.loading = state.people.url(pick.pic)
+      .then((url) => { pick.src = url; }, () => { pick.broken = true; })
+      .finally(() => {
+        pick.loading = null;
+        if (!state.alive) return;
+        if (pick.broken) state.heroPics = state.heroPics.filter((p) => p !== pick);
+        updateHero(state);
+      });
+  }
+  if (!state.heroShown) {
+    const ready = candidatesFor(builtinHeroes, slot)[0];
+    state.heroShown = true;
+    state.view.setHero(ready);
+  }
+}
+
+/** Собирает список картинок: свои (из профиля) и встроенные. */
+function refreshHeroPics(state) {
+  const mine = state.people?.profile(me);
+  const custom = (mine?.pics ?? []).map((pic) => {
+    let entry = state.heroEntries.get(pic.sha);
+    if (!entry) {
+      entry = { pic, src: null, width: pic.w, height: pic.h };
+      state.heroEntries.set(pic.sha, entry);
+    }
+    entry.when = pic.when;
+    entry.focus = pic.focus;
+    return entry;
+  });
+  const list = custom.filter((entry) => !entry.broken);
+  state.heroPics = list.length && mine.builtins === false ? list : [...list, ...builtinHeroes];
+  updateHero(state);
+}
+
+// ---------- хранилище ----------
 
 /**
  * Находит хранилище и загружает очки.
@@ -214,12 +313,43 @@ function mayProbe(state, eager) {
 /** Принимает результат openBook: запоминает книгу и загружает в неё данные. */
 async function adopt(state, opened) {
   if (!state.alive) return;
+  dropPeople(state);
   state.mode = opened.mode;
   state.scope = opened.scope ?? null;
   state.book = opened.book ?? null;
+  state.link = opened.link ?? null;
   state.problem = opened.mode === 'unknown' ? linkProblem(opened.error) : null;
   state.wasCooling = null;
   if (!state.book) return;
+
+  // Вместе с очками хранилище приносит профили и отметки «я в сети» — раздаём их тем, кто ими занимается.
+  const { keys, signKey, verifyKeys } = state.session;
+  const people = new People({
+    me, signKey, verifyKeys, dataKey: keys.dataKey,
+    store: opened.store,
+    album: opened.album,
+    pics: state.pics,
+    memory: profileMemory(opened.scope),
+    pauseMs: opened.mode === 'shared' ? 450 : 0, // GitHub просит не писать слишком часто
+    onChange: () => applyPeople(state),
+  });
+  const presence = new Presence({
+    me, partner, dataKey: keys.dataKey,
+    store: opened.store,
+    now,
+    ttlMs: CONFIG.pulseMs * 2 + 20_000,
+    onChange: () => applyPresence(state),
+    onGone: () => {
+      if (!document.hidden) pulse(state, true);
+    },
+  });
+  opened.store.onSnapshot = (snapshot) => {
+    people.ingest(snapshot);
+    presence.ingest(snapshot);
+  };
+  state.people = people;
+  state.presence = presence;
+  await people.restoreFromMemory();
 
   // сначала — то, что помнит это устройство (мгновенно), потом — свежее из сети
   if (await state.book.restoreFromCache()) render(state);
@@ -230,7 +360,27 @@ async function adopt(state, opened) {
   }
   if (!state.alive) return;
   render(state);
-  if (!state.problem) announceNews(state);
+  syncSettings(state);
+  if (state.problem) return;
+  // Сохранённый вход мог устареть, пока это устройство было выключено, — проверяем сразу.
+  await checkVault(state, true);
+  if (!state.alive) return;
+  announceNews(state);
+  if (!document.hidden) pulse(state, true);
+}
+
+/** Хранилище сменилось или котик вышел — прежние профили и аватарки больше не нужны. */
+function dropPeople(state) {
+  state.people?.dispose();
+  state.people = null;
+  state.presence = null;
+  state.partnerState = null;
+  state.heroEntries.clear();
+  state.heroPics = builtinHeroes;
+  state.faceKeys = { murk: null, rere: null };
+  for (const user of USERS) setFace(user, null);
+  if (setNames({})) state.view.namesChanged();
+  state.view.setPresence(null, now());
 }
 
 function showStatus(state) {
@@ -268,7 +418,7 @@ function tickCooldown(state) {
   const left = book.cooldownLeft();
   view.setCooldown(left, CONFIG.cooldownMs);
   const cooling = left > 0;
-  const title = cooling ? `⏳ ${formatCountdown(left)} · ${baseTitle}` : `⭐ ${baseTitle}`;
+  const title = cooling ? `⏳ ${formatCountdown(left)} · ${pageTitle()}` : `⭐ ${pageTitle()}`;
   if (title !== state.title) document.title = state.title = title;
   if (state.wasCooling === true && !cooling) {
     // дождались!
@@ -279,6 +429,153 @@ function tickCooldown(state) {
     burst(fxEl, c.x, c.y, { count: 14, colors: profile.sparkle, power: 0.6 });
   }
   state.wasCooling = cooling;
+}
+
+// ---------- имена, аватарки, «в сети» ----------
+
+/** Чей-то профиль изменился: обновляем имена, аватарки и картинки для диалога. */
+function applyPeople(state) {
+  const { people, view } = state;
+  if (!people || !state.alive) return;
+  if (setNames(people.names())) {
+    view.namesChanged();
+    tickCooldown(state); // в заголовке вкладки тоже есть имя
+  }
+  for (const user of USERS) {
+    const pic = people.profile(user).avatar;
+    const key = pic?.sha ?? null;
+    if (state.faceKeys[user] === key) continue;
+    state.faceKeys[user] = key;
+    if (!pic) {
+      setFace(user, null);
+      continue;
+    }
+    people.url(pic).then(
+      (url) => { if (state.people === people && state.faceKeys[user] === key) setFace(user, url); },
+      () => { /* не скачалась — остаётся обычная аватарка */ },
+    );
+  }
+  refreshHeroPics(state);
+  syncSettings(state);
+}
+
+/** Напарник в сети? Показываем это и радуемся, когда он появляется. */
+function applyPresence(state) {
+  const { presence, view } = state;
+  if (!presence || !state.alive) return;
+  const info = presence.status();
+  view.setPresence(info, now());
+  const before = state.partnerState;
+  state.partnerState = info.state;
+  // «пришёл» — это когда мы уже видели его не в сети, а теперь он тут (а не просто открыли страничку)
+  if (info.state === 'online' && before === 'offline' && !document.hidden) {
+    notify({ kind: 'ok', icon: '💚', title: voice.say('online') });
+    sound.play('hello');
+  }
+}
+
+/** Моя отметка «я в сети» (on = false — «я ушёл»). */
+function pulse(state, on, options) {
+  if (!state.alive || !state.presence || state.problem) return;
+  if (state.mode !== 'shared' && state.mode !== 'demo') return;
+  state.presence.beat(on, options);
+}
+
+/**
+ * Сверяемся с записью-хранилищем: не сменили ли мой пароль на другом устройстве. Если сменили —
+ * сохранённый здесь вход больше не годится, просим войти заново. Проверяем сразу после подключения
+ * и потом раз в CONFIG.probeMs (а когда котик возвращается на вкладку — впятеро чаще).
+ */
+async function checkVault(state, eager) {
+  const { link } = state;
+  if (!link || state.mode !== 'shared' || state.problem) return;
+  const wait = eager ? CONFIG.probeMs / 5 : CONFIG.probeMs;
+  if (Date.now() - Math.max(state.vaultCheckedAt, vaultFreshAt()) < wait) return;
+  state.vaultCheckedAt = Date.now();
+  try {
+    rememberFreshVault(await readVault(link.api, link.repo, link.issue));
+    if (state.alive && !(await keyStillFits(me, state.userKey))) logout(state, { toastText: T.passChangedElsewhere, icon: '🔑' });
+  } catch { /* нет связи или запись недоступна — этим занимается обычная синхронизация */ }
+}
+
+// ---------- настройки ----------
+
+function syncSettings(state) {
+  const { people } = state;
+  const mine = people?.profile(me);
+  state.settings.update({
+    mode: state.mode,
+    nick: profile.nick,
+    name: mine?.name ?? '',
+    hasAvatar: Boolean(mine?.avatar),
+    builtins: mine?.builtins !== false,
+    canAddPic: people?.canAddPic() ?? false,
+    pics: (mine?.pics ?? []).map((pic) => ({ id: pic.id, when: pic.when, load: () => people.url(pic) })),
+  });
+}
+
+function settingsHandlers(state) {
+  const problem = (text) => {
+    sound.play('nope');
+    notify({ kind: 'bad', icon: '🙀', title: text });
+  };
+  const explain = (err) => {
+    if (err instanceof PicTooBigError) return T.imgHuge;
+    if (err instanceof TooManyPicsError) return T.setPicsLimit(PIC_LIMIT);
+    if (!(err instanceof ApiError)) return T.errGeneric; // дело не в связи — не будем на неё наговаривать
+    const kind = linkProblem(err);
+    return kind === 'rate' ? T.errRate : kind === 'broken' ? T.brokenTitle : T.errNetwork;
+  };
+  /** Выполняет изменение профиля и рассказывает, чем кончилось. → получилось ли */
+  const change = async (action, done) => {
+    if (!state.people) {
+      problem(T.setOffline);
+      return false;
+    }
+    try {
+      await action(state.people);
+    } catch (err) {
+      problem(explain(err));
+      return false;
+    }
+    if (done) {
+      sound.play('ready');
+      notify({ kind: 'ok', icon: '✨', title: typeof done === 'function' ? done() : done });
+    }
+    return true;
+  };
+
+  return {
+    problem,
+    name: (text) => change((people) => people.setName(text), () => T.setNameSaved(nameOf(me))),
+    avatar: (image, size) => change((people) => people.setAvatar(image, size), T.setAvatarSaved),
+    avatarReset: () => change((people) => people.clearAvatar(), T.setAvatarResetDone),
+    picAdd: (image, meta) => change((people) => people.addPic(image, meta), T.setPicsAdded),
+    picRemove: (id) => change((people) => people.removePic(id), T.setPicsRemoved),
+    picWhen: (id, when) => change((people) => people.setPicWhen(id, when)),
+    builtins: (flag) => change((people) => people.setBuiltins(flag)),
+
+    /** → 'ok' | 'wrong' (нынешнее слово не подошло) | 'fail' */
+    async password({ current, next }) {
+      if (state.mode !== 'shared' || !state.link || state.problem) {
+        problem(state.mode === 'demo' ? T.setPassDemo : T.setOffline);
+        return 'fail';
+      }
+      try {
+        const { userKey } = await changePassword({ user: me, current, next, link: state.link });
+        state.userKey = userKey;
+        state.vaultCheckedAt = Date.now();
+        saveSession(me, userKey, { remember: isRemembered(me) });
+        sound.play('ready');
+        notify({ kind: 'ok', icon: '🔑', title: T.setPassDone, ms: 9000 });
+        return 'ok';
+      } catch (err) {
+        if (err instanceof WrongPasswordError) return 'wrong';
+        problem(explain(err));
+        return 'fail';
+      }
+    },
+  };
 }
 
 // ---------- синхронизация ----------
@@ -318,6 +615,7 @@ async function runSync(state, { loud = false, eager = false } = {}) {
         announceNews(state);
       }
       if (recovered) showStatus(state);
+      await checkVault(state, eager);
     }
   } catch (err) {
     const problem = linkProblem(err);
@@ -391,7 +689,7 @@ function announceNews(state) {
     notify({
       kind: good ? 'plus' : 'minus',
       icon: { img: asset(STICKERS[good ? 'plus' : 'minus']) },
-      title: T.away(plus, minus, partner),
+      title: T.away(plus, minus, nameOf(partner)),
       text: last.n ? `последнее: «${last.n}»` : '',
       ms: 8000,
     });
@@ -481,21 +779,26 @@ async function celebrate(state, view, kind, button) {
   notify({
     kind,
     icon: { img: asset(STICKERS[kind]) },
-    title: plus ? `${partner}: +1 good kitty point!` : `${partner}: −1 good kitty point`,
+    title: plus ? `${nameOf(partner)}: +1 good kitty point!` : `${nameOf(partner)}: −1 good kitty point`,
     text: T.confirmText,
   });
 }
 
 // ---------- выход ----------
 
-function logout(state, view) {
+/** @param toastText — что сказать на прощание (по умолчанию «До встречи, котик!») */
+function logout(state, { toastText = T.bye, icon = '👋' } = {}) {
+  if (!state.alive) return;
+  pulse(state, false, { keepalive: true }); // «я ушёл»
   state.alive = false;
   state.timers.forEach(clearInterval);
   state.cleanup.forEach((off) => off());
-  view.destroy();
+  state.settings.close();
+  dropPeople(state);
+  state.view.destroy();
   clearSession(me);
   showLogin();
-  notify({ icon: '👋', title: T.bye });
+  notify({ icon, title: toastText, ms: 7000 });
 }
 
 show(bootView());

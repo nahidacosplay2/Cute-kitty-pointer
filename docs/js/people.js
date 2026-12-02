@@ -1,0 +1,267 @@
+// «Люди»: профили обоих котиков (имя, аватарка, картинки для диалога) и работа с ними.
+//
+// Профили приходят из хранилища вместе с очками (см. GitHubStore.snapshot), картинки
+// подгружаются отдельно и по мере надобности. Менять можно только свой профиль:
+// он подписывается личным ключом, и чужую подпись подделать нельзя.
+
+import { PROFILES } from './config.js';
+import { USERS } from './core/ledger.js';
+import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from './core/media.js';
+import { PIC_LIMIT, PIC_PARTS_LIMIT, cleanName, cleanPic, emptyProfile, openProfile, sealProfile } from './core/profile.js';
+import { parsePicKey, picKey } from './core/vault-format.js';
+
+export const MAX_PIC_BYTES = PART_BYTES * PIC_PARTS_LIMIT;
+
+export class PicTooBigError extends Error {
+  constructor() {
+    super('picture is too big');
+    this.name = 'PicTooBigError';
+  }
+}
+
+export class TooManyPicsError extends Error {
+  constructor() {
+    super('too many pictures');
+    this.name = 'TooManyPicsError';
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class People {
+  /** user → { profile, ref, blob } */
+  #state = {};
+
+  /** отпечаток картинки → Promise<адрес для <img>> */
+  #urls = new Map();
+
+  #alive = true;
+
+  /**
+   * @param me, signKey, verifyKeys, dataKey — кто вошёл и его ключи
+   * @param store     хранилище записей (GitHubStore или LocalStore)
+   * @param album     где лежат кусочки картинок (GitHubAlbum или LocalAlbum)
+   * @param pics      PicCache — расшифрованные картинки на этом устройстве
+   * @param memory    необязательная память устройства для профилей: { get(user) → blob | null, set(user, blob) }
+   * @param pauseMs   пауза между записями кусочков (GitHub просит не частить)
+   * @param onChange  вызывается, когда чей-то профиль изменился
+   */
+  constructor({ me, signKey, verifyKeys, dataKey, store, album, pics, memory = null, pauseMs = 0, onChange = () => {} }) {
+    Object.assign(this, { me, signKey, verifyKeys, dataKey, store, album, pics, memory, pauseMs, onChange });
+    for (const user of USERS) this.#state[user] = { profile: emptyProfile(user), ref: null, blob: null };
+  }
+
+  profile(user) {
+    return this.#state[user].profile;
+  }
+
+  /** Имя для показа: своё из профиля, а если его нет — обычный ник. */
+  name(user) {
+    return this.profile(user).name || PROFILES[user].nick;
+  }
+
+  names() {
+    return Object.fromEntries(USERS.map((user) => [user, this.name(user)]));
+  }
+
+  async #tryOpen(user, blob) {
+    try {
+      return await openProfile(this.dataKey, this.verifyKeys[user], user, blob);
+    } catch {
+      return null; // мусор, чужой ключ или подделка
+    }
+  }
+
+  #adopt(user, next) {
+    const changed = this.#state[user].blob !== next.blob;
+    this.#state[user] = next;
+    if (changed && next.blob) {
+      try { this.memory?.set(user, next.blob); } catch { /* память переполнена — не страшно */ }
+    }
+    return changed;
+  }
+
+  /** Показывает то, что помнит это устройство, не дожидаясь сети. */
+  async restoreFromMemory() {
+    if (!this.memory) return;
+    let any = false;
+    for (const user of USERS) {
+      const blob = this.memory.get(user);
+      const profile = blob ? await this.#tryOpen(user, blob) : null;
+      if (profile && profile.seq > this.profile(user).seq) {
+        this.#state[user] = { profile, ref: this.#state[user].ref, blob };
+        any = true;
+      }
+    }
+    if (any && this.#alive) this.onChange();
+  }
+
+  /** Принимает свежий «снимок» хранилища. Из записей каждого автора берём подлинную с наибольшим номером. */
+  async ingest(snapshot) {
+    let changed = false;
+    for (const user of USERS) {
+      const known = this.#state[user];
+      let best = null;
+      for (const item of snapshot.profile.filter((it) => it.user === user)) {
+        // знакомую запись заново не расшифровываем
+        const profile = item.blob === known.blob ? known.profile : await this.#tryOpen(user, item.blob);
+        if (profile && (!best || profile.seq > best.profile.seq)) best = { profile, ref: item.ref, blob: item.blob };
+      }
+      if (best && best.profile.seq >= known.profile.seq) {
+        if (this.#adopt(user, best)) changed = true;
+      } else if (user === this.me && known.blob) {
+        // В хранилище мой профиль старее того, что я сохранял (или его удалили) — возвращаем на место.
+        try {
+          known.ref = await this.store.writeRecord('profile', user, best?.ref ?? null, known.blob);
+        } catch { /* нет связи — вернём в следующий раз */ }
+      }
+    }
+    if (changed && this.#alive) this.onChange();
+  }
+
+  // ---------- картинки ----------
+
+  /** Адрес картинки для <img>. Скачивает и расшифровывает её только в первый раз. */
+  url(pic) {
+    if (!this.#urls.has(pic.sha)) {
+      const loading = this.#load(pic).then((blob) => URL.createObjectURL(blob));
+      this.#urls.set(pic.sha, loading);
+      loading.catch(() => this.#urls.delete(pic.sha)); // не получилось — в следующий раз попробуем снова
+    }
+    return this.#urls.get(pic.sha);
+  }
+
+  async #load(pic) {
+    const cached = await this.pics.get(pic.sha);
+    if (cached) return cached;
+    const total = pic.refs.length;
+    const parts = [];
+    for (const [index, ref] of pic.refs.entries()) {
+      const { key, blob } = await this.album.get(ref);
+      const where = parsePicKey(key);
+      if (!where || where.id !== pic.id || where.index !== index || where.total !== total) throw new Error('picture part is out of place');
+      parts.push(await openPart(this.dataKey, pic.id, index, total, blob));
+    }
+    const bytes = joinBytes(parts);
+    // отпечаток записан в подписанном профиле хозяина — так мы знаем, что картинку не подменили
+    if (await sha256(bytes) !== pic.sha) throw new Error('picture does not match its fingerprint');
+    const image = new Blob([bytes], { type: pic.type });
+    this.pics.set(pic.sha, image).catch(() => {});
+    return image;
+  }
+
+  /** Шифрует картинку и раскладывает её по кусочкам. → описание для профиля */
+  async #upload(image, { w, h }) {
+    const bytes = new Uint8Array(await image.arrayBuffer());
+    if (bytes.length > MAX_PIC_BYTES) throw new PicTooBigError();
+    const id = newPicId();
+    const parts = splitBytes(bytes);
+    const refs = [];
+    try {
+      for (const [index, part] of parts.entries()) {
+        if (index && this.pauseMs) await sleep(this.pauseMs);
+        refs.push(await this.album.put(picKey(id, index, parts.length), await sealPart(this.dataKey, id, index, parts.length, part)));
+      }
+    } catch (err) {
+      this.#discard({ refs });
+      throw err;
+    }
+    const pic = cleanPic({ id, refs, sha: await sha256(bytes), type: image.type, w, h });
+    if (!pic) throw new Error('bad picture description');
+    // себе скачивать её обратно незачем
+    this.#urls.set(pic.sha, Promise.resolve(URL.createObjectURL(image)));
+    this.pics.set(pic.sha, image).catch(() => {});
+    return pic;
+  }
+
+  /** Убирает кусочки ненужной картинки (не страшно, если не получится). */
+  #discard(pic) {
+    for (const ref of pic?.refs ?? []) Promise.resolve(this.album.remove(ref)).catch(() => {});
+  }
+
+  // ---------- изменение своего профиля ----------
+
+  /** change(черновик) правит копию моего профиля; затем она подписывается и сохраняется. */
+  async #save(change) {
+    const mine = this.#state[this.me];
+    const draft = structuredClone(mine.profile);
+    change(draft);
+    draft.seq = mine.profile.seq + 1;
+    const blob = await sealProfile(this.dataKey, this.signKey, draft);
+    const profile = await this.#tryOpen(this.me, blob);
+    if (!profile) throw new Error('profile did not survive the round trip');
+    const ref = await this.store.writeRecord('profile', this.me, mine.ref, blob);
+    this.#adopt(this.me, { profile, ref, blob });
+    if (this.#alive) this.onChange();
+    return profile;
+  }
+
+  setName(name) {
+    return this.#save((p) => { p.name = cleanName(name); });
+  }
+
+  /** image — уже обрезанная и сжатая картинка (Blob), size — её стороны в пикселях. */
+  async setAvatar(image, size) {
+    const before = this.profile(this.me).avatar;
+    const pic = await this.#upload(image, size);
+    try {
+      await this.#save((p) => { p.avatar = pic; });
+    } catch (err) {
+      this.#discard(pic);
+      throw err;
+    }
+    this.#discard(before);
+  }
+
+  async clearAvatar() {
+    const before = this.profile(this.me).avatar;
+    if (!before) return;
+    await this.#save((p) => { p.avatar = null; });
+    this.#discard(before);
+  }
+
+  canAddPic() {
+    return this.profile(this.me).pics.length < PIC_LIMIT;
+  }
+
+  /** Добавляет картинку для диалога. meta: { w, h, when, focus } */
+  async addPic(image, meta) {
+    if (!this.canAddPic()) throw new TooManyPicsError();
+    const uploaded = await this.#upload(image, meta);
+    const pic = cleanPic({ ...uploaded, when: meta.when, focus: meta.focus });
+    try {
+      await this.#save((p) => { p.pics.push(pic); });
+    } catch (err) {
+      this.#discard(pic);
+      throw err;
+    }
+    return pic;
+  }
+
+  async removePic(id) {
+    const pic = this.profile(this.me).pics.find((p) => p.id === id);
+    if (!pic) return;
+    await this.#save((p) => { p.pics = p.pics.filter((it) => it.id !== id); });
+    this.#discard(pic);
+  }
+
+  setPicWhen(id, when) {
+    return this.#save((p) => {
+      const pic = p.pics.find((it) => it.id === id);
+      if (!pic) return;
+      if (when && when !== 'any') pic.when = when;
+      else delete pic.when;
+    });
+  }
+
+  setBuiltins(flag) {
+    return this.#save((p) => { p.builtins = Boolean(flag); });
+  }
+
+  /** Страничку закрывают или хранилище сменилось — этим объектом больше не пользуются. */
+  dispose() {
+    this.#alive = false;
+    for (const loading of this.#urls.values()) loading.then((url) => URL.revokeObjectURL(url), () => {});
+    this.#urls.clear();
+  }
+}
