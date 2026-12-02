@@ -31,9 +31,61 @@ export function candidatesFor(pics, slot) {
   return fit.length ? fit : pics;
 }
 
+/** Сколько картинок должно быть в ротации времени суток, чтобы листание имело смысл. */
+export const MIN_ROTATION = 4;
+/** Во сколько раз чаще в ротации оказываются картинки из избранного. */
+export const FAV_WEIGHT = 3;
+
+/** Сид-генератор: один и тот же набор картинок всегда даёт один и тот же порядок. */
+function seededShuffle(list, seed) {
+  const out = [...list];
+  let a = seed >>> 0;
+  const rnd = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const hashOf = (text) => {
+  let h = 2166136261;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+};
+
+/**
+ * Список картинок для ротации этого времени суток: сначала те, что подходят по времени,
+ * а если их мало — добираем остальные из галереи, чтобы листание всегда что-то меняло.
+ * Избранные попадают в список несколько раз, поэтому выпадают чаще.
+ * Порядок перемешан, но устойчив: при том же наборе картинок и том же избранном он тот же.
+ */
+export function rotationFor(pics, slot, favs = []) {
+  const fav = new Set(favs);
+  const fit = pics.filter((pic) => fitsSlot(pic, slot));
+  const rest = pics.filter((pic) => !fitsSlot(pic, slot));
+  const pool = fit.length >= MIN_ROTATION ? fit : [...fit, ...rest];
+  const bag = [];
+  for (const pic of pool) {
+    const times = fav.has(pic.id) ? FAV_WEIGHT : 1;
+    for (let i = 0; i < times; i += 1) bag.push(pic);
+  }
+  const seed = hashOf(`${pool.map((pic) => pic.id).join(',')}|${[...fav].sort().join(',')}`);
+  return seededShuffle(bag, seed);
+}
+
 /** @param turn — номер «смены»: растёт со временем (и когда котик сам листает картинки) */
-export function pickHero(pics, slot, turn) {
-  const fit = candidatesFor(pics, slot);
-  if (!fit.length) return null;
-  return fit[((Math.trunc(turn) % fit.length) + fit.length) % fit.length];
+export function pickHero(pics, slot, turn, favs) {
+  const list = rotationFor(pics, slot, favs);
+  if (!list.length) return null;
+  return list[((Math.trunc(turn) % list.length) + list.length) % list.length];
 }

@@ -826,8 +826,9 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 .gal__badge--gift { color: var(--ok-ink, #159a6c); }
 .gal__badge--sent { color: var(--pri); }
-.gal__tools { display: flex; gap: 6px; }
-.gal__tools .icon-btn { width: 36px; height: 36px; border-radius: 12px; }
+/* три инструмента (звёздочка, глазик, корзинка) должны влезать в самую узкую карточку — 118px */
+.gal__tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.gal__tools .icon-btn { width: 34px; height: 34px; border-radius: 12px; }
 .gal__tools .icon-btn svg { width: 18px; height: 18px; }
 .gal__mute[aria-pressed='true'] { color: var(--ink-faint); }
 .gal__del.is-armed { background: var(--bad); color: #fff; animation: wobble .4s ease; }
@@ -1014,3 +1015,12 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
   .hero__again { transition: opacity .2s, color .2s; }
   .hero__again:active { transform: none; }
 }
+
+/* ---------- избранное в галерее ---------- */
+/* сердечко: включённое горит и залито цветом, выключенное — тихое, чтобы не шуметь */
+.gal__fav { color: var(--ink-faint); }
+.gal__fav svg { fill: none; }
+.gal__fav.is-on { color: #ffb216; background: rgba(255, 178, 22, .16); }
+.gal__fav.is-on svg { fill: currentColor; }
+.gal__fav:hover { color: #ffb216; }
+.gal__restore { align-self: start; margin-bottom: 2px; }

@@ -15,6 +15,9 @@ export const LINE_LIMIT = 24;       // сколько своих реплик м
 export const SENT_LINE_LIMIT = 8;   // сколько реплик можно отправить напарнику
 export const LINE_CHARS = 140;      // длина одной реплики
 export const GONE_LIMIT = 64;       // сколько подарков можно удалить у себя
+export const FAV_LIMIT = 12;        // сколько картинок можно держать в избранном
+export const DROP_LIMIT = 32;       // сколько встроенных картинок можно удалить из галереи
+export const MIN_PICS_TO_DROP = 5;  // минимум картинок, который должен остаться, чтобы удалять встроенные
 export const PIC_PARTS_LIMIT = 4;   // из скольких кусочков может состоять одна картинка
 /** Когда показывать картинку. Границы времени суток — в js/heroes.js. */
 export const SLOTS = ['any', 'morning', 'day', 'evening', 'night'];
@@ -29,7 +32,7 @@ const ID_RE = /^[a-z0-9]{8,32}$/;
 const REF_RE = /^[A-Za-z0-9:._-]{1,80}$/;
 
 export function emptyProfile(by) {
-  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], lines: [], sentLines: [], muted: [], gone: [], builtins: true };
+  return { v: 1, by, seq: 0, name: '', avatar: null, pics: [], sent: [], lines: [], sentLines: [], muted: [], gone: [], fav: [], dropped: [], builtins: true };
 }
 
 /** Имя: без управляющих символов и лишних пробелов, не длиннее NAME_LIMIT. Пустая строка — «как раньше». */
@@ -146,6 +149,16 @@ export function validateProfile(raw, user) {
   for (const id of Array.isArray(raw.gone) ? raw.gone : []) {
     if (typeof id === 'string' && ID_RE.test(id) && !gone.includes(id) && gone.length < GONE_LIMIT) gone.push(id);
   }
+  // избранное: такие картинки чаще выпадают в окошке с репликами
+  const fav = [];
+  for (const id of Array.isArray(raw.fav) ? raw.fav : []) {
+    if (typeof id === 'string' && MUTE_ID_RE.test(id) && !fav.includes(id) && fav.length < FAV_LIMIT) fav.push(id);
+  }
+  // удалённые встроенные картинки: их больше нет в галерее и в окошке (пока котик не вернёт)
+  const dropped = [];
+  for (const id of Array.isArray(raw.dropped) ? raw.dropped : []) {
+    if (typeof id === 'string' && MUTE_ID_RE.test(id) && !dropped.includes(id) && dropped.length < DROP_LIMIT) dropped.push(id);
+  }
   return {
     v: 1,
     by: user,
@@ -158,6 +171,8 @@ export function validateProfile(raw, user) {
     sentLines,
     muted,
     gone,
+    fav,
+    dropped,
     builtins: raw.builtins !== false,
   };
 }

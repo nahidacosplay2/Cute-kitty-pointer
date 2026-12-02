@@ -10,14 +10,18 @@ import { GitHubAlbum, GitHubApi, GitHubStore } from '../docs/js/core/github.js';
 import { buildAuthConfig, deriveAppKeys, loadVerifyKeys, unlockUser, userKeyFromPassword } from '../docs/js/core/keys.js';
 import { PART_BYTES, joinBytes, sha256 } from '../docs/js/core/media.js';
 import {
-  LINE_EVENTS, LINE_LIMIT, PIC_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT, openProfile, sealProfile, validateProfile,
+  FAV_LIMIT, LINE_EVENTS, LINE_LIMIT, MIN_PICS_TO_DROP, PIC_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT,
+  openProfile, sealProfile, validateProfile,
 } from '../docs/js/core/profile.js';
 import { sealPulse } from '../docs/js/core/pulse.js';
 import { connectStorage } from '../docs/js/core/storage-setup.js';
 import { LocalStore } from '../docs/js/core/store-local.js';
 import { ALBUM_TITLE } from '../docs/js/core/vault-format.js';
-import { candidatesFor, fitsSlot, pickHero, slotOf, withoutMuted } from '../docs/js/heroes.js';
-import { BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooManyLinesError, TooManyPicsError } from '../docs/js/people.js';
+import { PROFILES } from '../docs/js/config.js';
+import { FAV_WEIGHT, candidatesFor, fitsSlot, pickHero, rotationFor, slotOf, withoutMuted } from '../docs/js/heroes.js';
+import {
+  BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooFewPicsError, TooManyFavsError, TooManyLinesError, TooManyPicsError,
+} from '../docs/js/people.js';
 import { Presence } from '../docs/js/presence.js';
 import { aimPosition } from '../docs/js/ui/aim.js';
 import { builtinLines, voice } from '../docs/js/text.js';
@@ -84,25 +88,49 @@ test('время суток: утро 5–11, день 11–17, вечер 17–
 
 test('картинка для диалога: подходит времени суток, листается по кругу и не бывает пустой', () => {
   const pics = [
-    { src: 'always' },
-    { src: 'any', when: 'any' },
-    { src: 'night', when: 'night' },
-    { src: 'am-pm', when: ['morning', 'day'] },
-    { src: 'empty-list', when: [] },
+    { id: 'always', src: 'always' },
+    { id: 'any', src: 'any', when: 'any' },
+    { id: 'night', src: 'night', when: 'night' },
+    { id: 'am-pm', src: 'am-pm', when: ['morning', 'day'] },
+    { id: 'empty-list', src: 'empty-list', when: [] },
   ];
   assert.deepEqual(pics.map((p) => fitsSlot(p, 'night')), [true, true, true, false, true]);
   assert.deepEqual(candidatesFor(pics, 'day').map((p) => p.src), ['always', 'any', 'am-pm', 'empty-list']);
 
-  // по кругу — и вперёд, и «назад» (отрицательный номер смены не ломает выбор)
+  // ротация: подходящих по времени хватает — крутятся только они, каждый ровно по разу за круг
   const day = candidatesFor(pics, 'day');
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map((turn) => pickHero(pics, 'day', turn).src), [...day, day[0], day[1]].map((p) => p.src));
-  assert.equal(pickHero(pics, 'day', -1).src, 'empty-list');
-  assert.equal(pickHero(pics, 'day', 2.9).src, 'am-pm');
+  const dayRot = rotationFor(pics, 'day');
+  const bySrc = (list) => list.map((p) => p.src).sort();
+  assert.deepEqual(bySrc(dayRot), bySrc(day));
 
-  // ни одна не подходит — показываем любые, лишь бы не пусто; картинок нет вовсе — null
-  const onlyNight = [{ src: 'n1', when: 'night' }, { src: 'n2', when: 'night' }];
+  // подходящих мало — добираем остальные из галереи, чтобы листание всегда что-то меняло
+  const few = [
+    { id: 'n1', src: 'n1', when: 'night' }, { id: 'n2', src: 'n2', when: 'night' },
+    { id: 'd1', src: 'd1', when: 'day' }, { id: 'd2', src: 'd2', when: 'day' }, { id: 'd3', src: 'd3', when: 'day' },
+  ];
+  assert.equal(candidatesFor(few, 'night').length, 2);
+  assert.equal(rotationFor(few, 'night').length, 5, 'ночью листаются все пять картинок галереи');
+
+  // за полный круг каждая картинка показывается, а избранная — в FAV_WEIGHT раз чаще
+  const rot = rotationFor(pics, 'day', ['any']);
+  const seen = {};
+  for (let turn = 0; turn < rot.length; turn += 1) {
+    const src = pickHero(pics, 'day', turn, ['any']).src;
+    seen[src] = (seen[src] ?? 0) + 1;
+  }
+  assert.equal(seen.any, FAV_WEIGHT, 'избранная крутится чаще');
+  for (const p of day) if (p.src !== 'any') assert.equal(seen[p.src] ?? 0, 1, `${p.src} показана один раз за круг`);
+
+  // порядок устойчив: тот же набор картинок и то же избранное дают ту же ротацию
+  assert.deepEqual(rotationFor(pics, 'day', ['any']).map((p) => p.src), rot.map((p) => p.src));
+  assert.notDeepEqual(rotationFor(pics, 'day').map((p) => p.src), rot.map((p) => p.src), 'избранное меняет порядок');
+
+  // ни одна не подходит — показываем любые, лишь бы не пусто; странный номер смены не ломает выбор
+  const onlyNight = [{ id: 'n1', src: 'n1', when: 'night' }, { id: 'n2', src: 'n2', when: 'night' }];
   assert.deepEqual(candidatesFor(onlyNight, 'morning'), onlyNight);
-  assert.equal(pickHero(onlyNight, 'morning', 1).src, 'n2');
+  assert.ok([ 'n1', 'n2' ].includes(pickHero(onlyNight, 'morning', 1).src));
+  assert.ok([ 'n1', 'n2' ].includes(pickHero(onlyNight, 'morning', -1).src));
+  assert.ok(day.map((p) => p.src).includes(pickHero(pics, 'day', 2.9).src));
   assert.equal(pickHero([], 'day', 0), null);
 });
 
@@ -737,4 +765,69 @@ test('реплики не повторяются, пока не прозвуча
   for (let i = 0; i < 6; i += 1) {
     assert.equal(v.say('ready'), second, 'спрятанная фраза больше не звучит');
   }
+});
+
+test('избранное и удаление встроенных картинок', async () => {
+  const w = await world();
+  const a = device(w, 'murk');
+  await a.refresh();
+
+  // избранное ставится и снимается, а сверх лимита не влезает
+  await a.people.setFav('arisu-day', true);
+  assert.ok(a.people.isFav('arisu-day'));
+  const others = PROFILES.murk.heroes.map((h) => h.id).filter((id) => id !== 'arisu-day');
+  for (const id of [...others, 'ownpic0001', 'ownpic0002']) await a.people.setFav(id, true);
+  assert.equal(a.people.profile('murk').fav.length, FAV_LIMIT, 'избранное ограничено');
+  await assert.rejects(() => a.people.setFav('ownpic0003', true), TooManyFavsError);
+  await a.people.setFav('arisu-day', false);
+  assert.ok(!a.people.isFav('arisu-day'));
+
+  // встроенные удаляются, пока в окошке остаётся минимум MIN_PICS_TO_DROP картинок
+  assert.ok(a.people.canDropBuiltin());
+  const ids = PROFILES.murk.heroes.map((h) => h.id);
+  let droppedNow = 0;
+  for (const id of ids) {
+    if (!a.people.canDropBuiltin()) break;
+    await a.people.dropBuiltin(id);
+    droppedNow += 1;
+  }
+  assert.equal(droppedNow, ids.length - MIN_PICS_TO_DROP, 'удалить можно ровно до пяти оставшихся');
+  assert.equal(a.people.droppedCount(), droppedNow);
+  await assert.rejects(() => a.people.dropBuiltin(ids[ids.length - 1]), TooFewPicsError);
+
+  // удалённая картинка исчезает из избранного и из «спрятанных»
+  await a.people.restoreDropped();
+  await a.people.setFav('arisu-hero', true);
+  await a.people.setMuted('arisu-hero', true);
+  await a.people.dropBuiltin('arisu-hero');
+  assert.ok(!a.people.isFav('arisu-hero'));
+  assert.ok(!a.people.isMuted('arisu-hero'));
+  assert.equal(a.people.droppedCount(), 1);
+
+  // и всё можно вернуть разом
+  await a.people.restoreDropped();
+  assert.equal(a.people.droppedCount(), 0);
+  assert.ok(a.people.canDropBuiltin());
+
+  // спрятанные глазком картинки в окошке не показываются — значит, и в остатке их не считаем:
+  // прячем столько, чтобы в окошке осталось ровно пять
+  const rest = ids.filter((id) => id !== 'arisu-hero');
+  for (const id of rest.slice(0, rest.length - MIN_PICS_TO_DROP + 1)) await a.people.setMuted(id, true);
+  assert.equal(a.people.canDropBuiltin(), false, 'после «убрать из разговора» удалять встроенные нельзя');
+  await assert.rejects(() => a.people.dropBuiltin('arisu-hero'), TooFewPicsError);
+  for (const id of rest) await a.people.setMuted(id, false);
+  assert.ok(a.people.canDropBuiltin(), 'вернули из «спрятанных» — снова можно');
+
+  // выключенная галочка «показывать и встроенные» при пустой галерее своих ничего не меняет:
+  // встроенные всё равно в окошке, поэтому и считаем их
+  await a.people.setBuiltins(false);
+  assert.ok(a.people.canDropBuiltin(), 'своих нет — встроенные остаются в окошке');
+  await a.people.setBuiltins(true);
+
+  // в подписанном профиле поля доезжают и вычищаются
+  const clean = validateProfile({
+    v: 1, by: 'murk', seq: 3, fav: ['arisu-day', 'bad id!!', 'arisu-day'], dropped: ['arisu-night'],
+  }, 'murk');
+  assert.deepEqual(clean.fav, ['arisu-day']);
+  assert.deepEqual(clean.dropped, ['arisu-night']);
 });

@@ -63,6 +63,8 @@
     linear-gradient(180deg, #fff6d6, #ffefba);
 }
 .theme-rere .scene::before {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   inset: 0;
@@ -107,6 +109,8 @@
 }
 /* вращающиеся лучи */
 .theme-rere .hero__art::before {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   left: 50%;
@@ -158,6 +162,8 @@
 .theme-rere .hero__line { display: flex; align-items: center; justify-content: center; }
 /* хвостик облачка */
 .theme-rere .hero__bubble::before {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   top: -14px;

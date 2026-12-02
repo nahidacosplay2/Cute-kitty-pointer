@@ -8,7 +8,7 @@ import { PROFILES } from './config.js';
 import { USERS } from './core/ledger.js';
 import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from './core/media.js';
 import {
-  GONE_LIMIT, LINE_LIMIT, MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT,
+  DROP_LIMIT, FAV_LIMIT, GONE_LIMIT, LINE_LIMIT, MIN_PICS_TO_DROP, MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LINE_LIMIT, SENT_LIMIT,
   cleanLine, cleanName, cleanPic, cleanSent, cleanSentLine, emptyProfile, openProfile, sealProfile,
 } from './core/profile.js';
 import { parsePicKey, picKey } from './core/vault-format.js';
@@ -19,6 +19,27 @@ export class PicTooBigError extends Error {
   constructor() {
     super('picture is too big');
     this.name = 'PicTooBigError';
+  }
+}
+
+export class TooManyFavsError extends Error {
+  constructor() {
+    super('too many favourites');
+    this.name = 'TooManyFavsError';
+  }
+}
+
+export class TooFewPicsError extends Error {
+  constructor() {
+    super('not enough pictures left');
+    this.name = 'TooFewPicsError';
+  }
+}
+
+export class TooManyDroppedError extends Error {
+  constructor() {
+    super('too many built-in pictures removed');
+    this.name = 'TooManyDroppedError';
   }
 }
 
@@ -448,6 +469,68 @@ export class People {
       if (muted && !list.includes(id) && list.length < MUTE_LIMIT) p.muted = [...list, id];
       if (!muted && list.includes(id)) p.muted = list.filter((it) => it !== id);
     });
+  }
+
+  isFav(id) {
+    return (this.profile(this.me).fav ?? []).includes(id);
+  }
+
+  /** Избранное крутится в окошке чаще. Места в избранном немного — лишнее просто не влезает. */
+  setFav(id, on) {
+    return this.#save((p) => {
+      const list = p.fav ?? [];
+      if (on && !list.includes(id)) {
+        if (list.length >= FAV_LIMIT) throw new TooManyFavsError();
+        p.fav = [...list, id];
+      }
+      if (!on && list.includes(id)) p.fav = list.filter((it) => it !== id);
+    });
+  }
+
+  /**
+   * Сколько картинок осталось бы в окошке с репликами. Считаем ровно так же, как их собирает
+   * страничка: свои и подаренные (кроме спрятанных), а встроенные — только если галочка
+   * «показывать и встроенные» включена или своих вообще нет, и тоже без спрятанных и удалённых.
+   */
+  #availableCount(draft) {
+    const muted = new Set(draft?.muted ?? []);
+    const dropped = new Set(draft?.dropped ?? []);
+    const own = [...(draft?.pics ?? []), ...this.giftsForMe()].filter((pic) => !muted.has(pic.id)).length;
+    const wantBuiltins = draft?.builtins !== false;
+    const builtins = (wantBuiltins || !own ? (PROFILES[this.me]?.heroes ?? []) : [])
+      .filter((b) => !muted.has(b.id) && !dropped.has(b.id)).length;
+    return own + builtins;
+  }
+
+  /** Можно ли сейчас удалить встроенную картинку (в окошке должно остаться минимум пять). */
+  canDropBuiltin() {
+    return this.#availableCount(this.profile(this.me)) - 1 >= MIN_PICS_TO_DROP;
+  }
+
+  /**
+   * Удаляет встроенную картинку из галереи совсем (не «убрать из разговора»). Разрешено, только
+   * если после удаления в окошке останется не меньше MIN_PICS_TO_DROP картинок.
+   */
+  dropBuiltin(id) {
+    return this.#save((p) => {
+      const dropped = p.dropped ?? [];
+      if (dropped.includes(id)) return;
+      if (this.#availableCount(p) - 1 < MIN_PICS_TO_DROP) throw new TooFewPicsError();
+      if (dropped.length >= DROP_LIMIT) throw new TooManyDroppedError();
+      p.dropped = [...dropped, id];
+      // удалённая картинка не может быть спрятана или в избранном
+      p.muted = (p.muted ?? []).filter((it) => it !== id);
+      p.fav = (p.fav ?? []).filter((it) => it !== id);
+    });
+  }
+
+  /** Возвращает все удалённые встроенные картинки обратно в галерею. */
+  restoreDropped() {
+    return this.#save((p) => { p.dropped = []; });
+  }
+
+  droppedCount() {
+    return (this.profile(this.me).dropped ?? []).length;
   }
 
   /** Добавляет картинку для диалога. meta: { w, h, when, focus } */
