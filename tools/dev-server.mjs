@@ -3,6 +3,7 @@
 //
 //   npm start                        → сайт на http://localhost:8080
 //   node tools/dev-server.mjs --mock → плюс «игрушечный GitHub» на /__gh, чтобы проверить общее хранилище
+//   …можно добавить номер порта и --local (слушать только этот компьютер)
 //
 // Осторожно: без подмен (см. ниже) локальный сайт ищет хранилище там же, где настоящий, — в Issues
 // репозитория из docs/js/config.js. Если оно уже подключено, звёздочки отсюда будут самыми настоящими.
@@ -24,6 +25,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const args = process.argv.slice(2);
 const port = Number(args.find((a) => /^\d+$/.test(a)) ?? process.env.PORT ?? 8080);
 const useMock = args.includes('--mock');
+// --local: слушать только этот компьютер (по умолчанию сайт виден и другим устройствам в сети)
+const host = args.includes('--local') ? '127.0.0.1' : '0.0.0.0';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -84,6 +87,14 @@ async function serveMock(req, res) {
 
 async function serveFile(req, res) {
   const { pathname } = new URL(req.url, 'http://x');
+  // С игрушечным GitHub настоящее хранилище не трогаем вовсе: делаем вид, что оно ещё не подключено
+  // (в репозитории может лежать vault.json с настоящим адресом хранилища).
+  if (mock && pathname === '/vault.json') {
+    const body = '{"v":1,"configured":false}\n';
+    res.writeHead(200, { 'content-type': TYPES['.json'], 'content-length': Buffer.byteLength(body), 'cache-control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   let file = normalize(join(root, decodeURIComponent(pathname)));
   if (file !== root && !file.startsWith(root + sep)) {
     res.writeHead(403).end('forbidden');
@@ -119,12 +130,17 @@ async function serveFile(req, res) {
 }
 
 createServer((req, res) => {
+  // --local: отвечаем только на запросы, адресованные этому компьютеру (а не через чей-нибудь прокси)
+  if (host === '127.0.0.1' && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }).end('этот сервер — только для локальных проверок');
+    return;
+  }
   const handler = mock && req.url.startsWith('/__gh/') ? serveMock : serveFile;
   handler(req, res).catch((err) => {
     console.error(err);
     if (!res.headersSent) res.writeHead(500);
     res.end('error');
   });
-}).listen(port, '0.0.0.0', () => {
+}).listen(port, host, () => {
   console.log(`🐾 Good Kitty Points: http://localhost:${port}/${useMock ? '   (игрушечный GitHub: /__gh)' : ''}`);
 });

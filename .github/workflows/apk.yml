@@ -1,0 +1,67 @@
+# Собирает приложение для Android (папка android/) и выкладывает APK в раздел Releases.
+#
+# Запускается, когда меняется само приложение, и вручную:
+# вкладка Actions → Android app → Run workflow.
+#
+# Готовый файл всегда доступен по ссылке
+#   https://github.com/<владелец>/<репозиторий>/releases/latest/download/good-kitty-points.apk
+name: Android app
+
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths:
+      - 'android/**'
+      - 'tools/build-apk.sh'
+      - '.github/workflows/apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # чтобы создать запись в Releases
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Сборка APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.${{ github.run_number }}
+        run: |
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          if [ "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" = "${owner}.github.io" ]; then
+            export SITE_URL="https://${owner}.github.io/"
+          else
+            export SITE_URL="https://${owner}.github.io/${REPO}/"
+          fi
+          bash tools/build-apk.sh build/good-kitty-points.apk
+
+      # В основной ветке — публикуем. В остальных сборка нужна только для проверки.
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: app-v${{ github.run_number }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Приложение для Android: открывает сайт в отдельном окне, со своей иконкой.
+
+          **Как поставить:** скачай `good-kitty-points.apk` с телефона, открой файл и разреши установку.
+          Android предупредит, что приложение не из магазина, — это нормально.
+
+          Если раньше стояла другая сборка и новая не ставится, сначала удали старую:
+          у сборок разные подписи. Очки и настройки не пропадут — они хранятся не в телефоне.
+          NOTES
+          gh release create "$TAG" build/good-kitty-points.apk \
+            --title "Приложение для Android — сборка ${{ github.run_number }}" \
+            --notes-file notes.md --latest
