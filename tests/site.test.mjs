@@ -542,12 +542,18 @@ test('профиль: sent и muted переживают шифрование и
 
 test('реплики: свои и подаренные подмешиваются к встроенным, спрятанные молчат', () => {
   const builtins = builtinLines('murk');
-  assert.ok(builtins.length >= 500, `встроенных реплик очень много: ${builtins.length}`);
-  assert.ok(builtinLines('rere').length >= 500, 'у второго героя реплик не меньше');
-  // на каждое время суток — больше сотни фраз
+  assert.ok(builtins.length >= 900, `встроенных реплик очень много: ${builtins.length}`);
+  assert.ok(builtinLines('rere').length >= 900, 'у второго героя реплик не меньше');
+  // на каждое время суток — больше двухсот фраз
   for (const kind of ['morning', 'day', 'evening', 'night']) {
-    assert.ok(builtins.filter((l) => l.ev === kind).length >= 100, `${kind}: ${builtins.filter((l) => l.ev === kind).length} фраз`);
-    assert.ok(builtinLines('rere').filter((l) => l.ev === kind).length >= 100, `${kind} у rere`);
+    assert.ok(builtins.filter((l) => l.ev === kind).length >= 200, `${kind}: ${builtins.filter((l) => l.ev === kind).length} фраз`);
+    assert.ok(builtinLines('rere').filter((l) => l.ev === kind).length >= 200, `${kind} у rere`);
+  }
+  // короткие случаи («приветствие», «подарили картинку»…) тоже не из двух-трёх фраз:
+  // иначе они повторялись бы на каждом шагу
+  for (const kind of LINE_EVENTS) {
+    assert.ok(builtins.filter((l) => l.ev === kind).length >= 8, `${kind} у murk: ${builtins.filter((l) => l.ev === kind).length}`);
+    assert.ok(builtinLines('rere').filter((l) => l.ev === kind).length >= 8, `${kind} у rere`);
   }
   // тексты не повторяются и не «заикаются» именем
   assert.equal(new Set(builtins.map((l) => l.text)).size, builtins.length);
@@ -555,6 +561,12 @@ test('реплики: свои и подаренные подмешиваютс�
   assert.deepEqual(doubled.map((l) => l.text), [], 'имя не повторяется дважды в одной фразе');
   assert.ok(builtins.every((l) => l.text.length > 8 && l.text.length < 160), 'фразы вменяемой длины');
   assert.ok(builtins.every((l) => !/\s[.!?,]/.test(l.text) && !/\s{2}/.test(l.text)), 'без лишних пробелов у знаков');
+  // только кириллица и плейсхолдеры: латинские буквы-омоглифы («рассказать» с латинской «е»)
+  // на вид не отличишь, а в тексте они чужие
+  for (const [user, list] of [['murk', builtins], ['rere', builtinLines('rere')]]) {
+    const latin = list.filter((l) => /[A-Za-z]/.test(l.text.replace(/\{(me|partner)\}/g, '')));
+    assert.deepEqual(latin.map((l) => `${l.id}: ${l.text}`), [], `в фразах ${user} нет латиницы`);
+  }
   const ids = new Set(builtins.map((l) => l.id));
   assert.equal(ids.size, builtins.length);
   const muteRe = /^[a-z0-9-]{8,32}$/;
@@ -687,4 +699,42 @@ test('профиль: lines и sentLines переживают шифровани
   const opened = await openProfile(keys.dataKey, verifyKeys.rere, 'rere', blob);
   assert.deepEqual(opened.lines, clean.lines);
   assert.deepEqual(opened.sentLines, clean.sentLines);
+});
+
+test('реплики не повторяются, пока не прозвучат все', () => {
+  const names = { me: 'Арис', partner: 'Ибуки' };
+
+  // Обычная болтовня: за целый круг ни одного повтора (раньше выбор был случайным,
+  // и одна и та же фраза выскакивала по несколько раз за вечер).
+  for (const user of ['murk', 'rere']) {
+    const v = voice(user, names);
+    for (const kind of ['idle', 'morning', 'welcome', 'gotPic']) {
+      const pool = builtinLines(user).filter((l) => (l.ev ?? 'idle') === kind).length;
+      const said = [];
+      for (let i = 0; i < pool; i += 1) said.push(v.say(kind));
+      assert.equal(new Set(said).size, pool, `${user}/${kind}: первый круг без повторов (${pool} фраз)`);
+      assert.ok(said.every((text) => text && !text.includes('{')), 'имена подставлены');
+      // круг закончился — следующий не совпадает с предыдущим
+      assert.notEqual(v.say(kind), said[said.length - 1], `${user}/${kind}: не повторяемся подряд`);
+    }
+  }
+
+  // Спрятали реплику — «мешок» пересобирается сразу, а не когда опустеет.
+  const extra = {
+    lines: [
+      { id: 'ownaaa111own', text: 'Первая своя', ev: 'ready' },
+      { id: 'ownbbb222own', text: 'Вторая своя', ev: 'ready' },
+    ],
+    gifts: [],
+    muted: builtinLines('murk').filter((l) => l.ev === 'ready').map((l) => l.id),
+  };
+  const v = voice('murk', names, () => extra);
+  const first = v.say('ready');
+  const second = v.say('ready');
+  assert.notEqual(first, second, 'пока фраз две — они чередуются');
+  assert.deepEqual(new Set([first, second]), new Set(['Первая своя', 'Вторая своя']));
+  extra.muted.push(first === 'Первая своя' ? 'ownaaa111own' : 'ownbbb222own');
+  for (let i = 0; i < 6; i += 1) {
+    assert.equal(v.say('ready'), second, 'спрятанная фраза больше не звучит');
+  }
 });

@@ -356,9 +356,18 @@ export function mainView({ me, speaker, typewriter, on }) {
     e.preventDefault();
     on.nextHero();
   });
-  const hero = h('section', { class: 'hero', 'aria-label': speaker },
-    art,
-    h('div', { class: 'hero__bubble', 'data-speaker': speaker }, h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line));
+  // Облачко с репликой — тоже кнопка: нажал (или тапнул) — герой скажет что-нибудь другое.
+  // Кнопка-подсказка в уголке нужна, чтобы об этом можно было догадаться, и чтобы фразу
+  // было как «попросить» с клавиатуры и со скринридера (сам текст реплики при этом остаётся читаемым).
+  const again = h('button', {
+    class: 'hero__again', type: 'button', title: T.nextLine, 'aria-label': T.nextLine,
+  }, svg(ICONS.refresh));
+  const bubble = h('div', { class: 'hero__bubble', 'data-speaker': speaker, title: T.nextLine },
+    h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line, again);
+  // С клавиатуры реплику меняет кнопка-подсказка (Enter/Space дают клик, он всплывает до облачка),
+  // поэтому отдельный keydown здесь не нужен — иначе реплика менялась бы дважды.
+  bubble.addEventListener('click', () => on.nextLine?.());
+  const hero = h('section', { class: 'hero', 'aria-label': speaker }, art, bubble);
 
   // --- плашка
   const banner = h('div', { class: 'banner', hidden: true, role: 'status' });
@@ -486,7 +495,7 @@ export function mainView({ me, speaker, typewriter, on }) {
 
   return {
     root,
-    el: { give, plusBtn, minusBtn, partnerNum, partnerAvatar, myNum, myAvatar, cooldown },
+    el: { give, plusBtn, minusBtn, partnerNum, partnerAvatar, myNum, myAvatar, cooldown, bubble, line },
     setSoundIcon,
 
     /** Огоньки «там новое» на кнопках галереи и реплик. */
