@@ -7,6 +7,7 @@ import {
 } from './auth-flow.js';
 import { CONFIG, PROFILES, SITE_BASE, STICKERS, asset } from './config.js';
 import { linkProblem, openBook, profileMemory } from './connection.js';
+import { appNotify, appState, hasAppBridge } from './bridge.js';
 import { now, syncClock } from './core/clock.js';
 import { cryptoAvailable } from './core/crypto.js';
 import { ApiError, readVault } from './core/github.js';
@@ -173,6 +174,16 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   appEl.append(confirm.dialog, settings.dialog);
   // после входа — приветствие, а если котика узнали сами — реплика про нынешнее время суток
   say(state, voice.say(greet ? 'welcome' : slotOf()), 6000);
+  // милое уведомление при открытии приложения — не чаще раза в день
+  if (hasAppBridge()) {
+    const dayKey = `gkp.hello.${me}.${new Date().toDateString()}`;
+    try {
+      if (!localStorage.getItem(dayKey)) {
+        localStorage.setItem(dayKey, '1');
+        appNotify('hello', voice.say(greet ? 'welcome' : slotOf()), T.appHelloText);
+      }
+    } catch { /* без памяти просто не здороваемся */ }
+  }
 
   // Часы сверяем с сервером, чтобы 30 минут были честными, даже если на телефоне время сбито.
   await Promise.race([syncClock(new URL('vault.json', SITE_BASE).href), sleep(2500)]);
@@ -422,6 +433,30 @@ function render(state) {
   view.setScores({ partnerPoints: book.points(partner), myPoints: book.points(me) });
   view.setHistory(book.history(), now());
   tickCooldown(state);
+  pushAppState(state);
+}
+
+/**
+ * Снимок для виджета на домашнем экране (только внутри приложения для Android):
+ * очки обоих котиков, статус напарника и когда закончится заряд звёздочки.
+ * Таймер виджет докручивает сам, поэтому часто слать снимок не нужно.
+ */
+function pushAppState(state) {
+  if (!state.book || !hasAppBridge()) return;
+  const info = state.presence?.status() ?? { state: 'unknown', at: 0 };
+  const left = state.book.cooldownLeft();
+  appState({
+    v: 1,
+    my: state.book.points(me),
+    their: state.book.points(partner),
+    myName: nameOf(me),
+    theirName: nameOf(partner),
+    online: info.state === 'online',
+    seenAt: info.state === 'unknown' ? 0 : (info.at ?? 0),
+    coolEnd: left > 0 ? Date.now() + left : 0,
+    mode: state.mode,
+    at: Date.now(),
+  });
 }
 
 function tickCooldown(state) {
@@ -437,9 +472,11 @@ function tickCooldown(state) {
     sound.play('ready');
     say(state, voice.say('ready'), 7000);
     notify({ kind: 'ok', icon: '⭐', title: T.readyTitle, text: T.readyText });
+    appNotify('ready', voice.say('ready'), T.appReadyText);
     const c = centre(view.el.cooldown);
     burst(fxEl, c.x, c.y, { count: 14, colors: profile.sparkle, power: 0.6 });
   }
+  if (state.wasCooling !== cooling) pushAppState(state); // виджет: таймер появился или кончился
   state.wasCooling = cooling;
 }
 
@@ -456,6 +493,7 @@ function applyPeople(state) {
   applyFaces(state);
   refreshHeroPics(state);
   syncSettings(state);
+  pushAppState(state); // имена могли поменяться — виджет их показывает
 }
 
 /** Аватарки обоих котиков: свои из профиля (их нужно скачать и расшифровать) или обычные. */
@@ -497,10 +535,15 @@ function applyPresence(state) {
   const before = state.partnerState;
   state.partnerState = info.state;
   // «пришёл» — это когда мы уже видели его не в сети, а теперь он тут (а не просто открыли страничку)
-  if (info.state === 'online' && before === 'offline' && !document.hidden) {
-    notify({ kind: 'ok', icon: '💚', title: voice.say('online') });
-    sound.play('hello');
+  if (info.state === 'online' && before === 'offline') {
+    if (!document.hidden) {
+      notify({ kind: 'ok', icon: '💚', title: voice.say('online') });
+      sound.play('hello');
+    }
+    // уведомление приложения долетит, даже если окно свёрнуто
+    appNotify('online', voice.say('online'), T.appOnlineText);
   }
+  pushAppState(state);
 }
 
 /** Моя отметка «я в сети» (on = false — «я ушёл»). */
@@ -685,8 +728,9 @@ async function pollLoop(state) {
 /** Показывает, что напарник подарил или забрал, пока мы не смотрели. */
 function announceNews(state) {
   const { book, view, scope } = state;
-  // пока вкладка свёрнута, молчим — расскажем, когда котик вернётся и сможет это увидеть
-  if (!book || !scope || document.hidden) return;
+  if (!book || !scope) return;
+  // пока вкладка свёрнута: в приложении новости доставит уведомление, а сайт расскажет по возвращении
+  if (document.hidden && !hasAppBridge()) return;
   const ledger = book.ledger(partner);
   const key = `gkp.seen.${scope}.${me}`;
   let seen = null;
@@ -704,6 +748,16 @@ function announceNews(state) {
   const minus = fresh.length - plus;
   const last = fresh[fresh.length - 1];
   const good = plus >= minus;
+
+  // приложение для Android уведомит котика, даже если окно свёрнуто
+  if (fresh.length === 1) {
+    appNotify(good ? 'plus' : 'minus', voice.say(good ? 'gotPlus' : 'gotMinus'), last.n ? `«${last.n}»` : '');
+  } else {
+    appNotify(good ? 'plus' : 'minus', T.away(plus, minus, nameOf(partner)), last.n ? `последнее: «${last.n}»` : '');
+  }
+
+  // а страничка рассказывает сама, только когда её видно
+  if (document.hidden) return;
   const target = centre(view.el.myNum);
 
   if (fresh.length === 1) {

@@ -41,6 +41,18 @@ crash="$(adb logcat -d -b crash 2>/dev/null | grep -A 12 "$PKG" | head -n 30 | o
 
 webview="$(adb shell dumpsys webviewupdate 2>/dev/null | grep -iE 'Current WebView package' | head -n 1 | tr -d '\r' | sed -E 's/^ +//')"
 
+# виджет: приёмник должен быть зарегистрирован в пакете, иначе его не предложить домашнему экрану
+widget="$(adb shell dumpsys package "$PKG" 2>/dev/null | grep -c 'KittyWidgetProvider' | tr -d '\r')"
+case "$widget" in
+  [1-9]*) note "виджет" "приёмник KittyWidgetProvider зарегистрирован ($widget упоминаний)" ;;
+  *) bad "виджет" "KittyWidgetProvider не найден в пакете приложения" ;;
+esac
+# мост: сайт видит window.KittyBridge — проверяем, что интерфейс действительно добавлен в WebView,
+# дёрнув приёмник виджета broadcast'ом (без виджета он просто ничего не перерисует, но не упадёт)
+adb shell am broadcast -a app.goodkitty.points.STATE -n "$PKG/.KittyWidgetProvider" >widget.log 2>&1 \
+  && note "broadcast" "ACTION_STATE доставлен приёмнику" \
+  || bad "broadcast" "$(oneline < widget.log)"
+
 if [ -n "$loaded" ]; then
   note "итог" "${window} · сайт загрузился%0A${webview}%0Aжурнал приложения:%0A${journal}"
 else

@@ -1,0 +1,126 @@
+package app.goodkitty.points;
+
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.widget.RemoteViews;
+
+import org.json.JSONObject;
+
+/**
+ * Виджет на домашнем экране: счёт обоих котиков, статус «в сети» и сколько осталось
+ * до следующего подарка. Данные присылает сайт через мост (KittyBridge.state),
+ * а таймер виджет докручивает сам раз в минуту по будильнику из KittyWidgetProvider.
+ */
+final class KittyWidget {
+    private KittyWidget() {
+    }
+
+    /** Перерисовать все виджеты приложения. Можно звать с любого потока. */
+    static void update(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        if (manager == null) return;
+        ComponentName name = new ComponentName(context, KittyWidgetProvider.class);
+        int[] ids = manager.getAppWidgetIds(name);
+        if (ids == null || ids.length == 0) return;
+        manager.updateAppWidget(ids, build(context));
+    }
+
+    private static RemoteViews build(Context context) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_kitty);
+
+        String myName = null;
+        String theirName = null;
+        String status;
+        String cool;
+        String my = "—";
+        String their = "—";
+        boolean online = false;
+        boolean hasState = false;
+
+        String json = KittyBridge.prefs(context).getString(KittyBridge.PREF_STATE, null);
+        if (json != null) {
+            try {
+                JSONObject data = new JSONObject(json);
+                myName = optName(data, "myName");
+                theirName = optName(data, "theirName");
+                my = String.valueOf(data.optInt("my", 0));
+                their = String.valueOf(data.optInt("their", 0));
+                online = data.optBoolean("online", false);
+                long seenAt = data.optLong("seenAt", 0L);
+                long coolEnd = data.optLong("coolEnd", 0L);
+                long now = System.currentTimeMillis();
+
+                if (theirName == null) theirName = context.getString(R.string.widget_partner);
+                if (online) {
+                    status = context.getString(R.string.widget_online, theirName);
+                } else if (seenAt > 0) {
+                    status = context.getString(R.string.widget_was, theirName, ago(context, now - seenAt));
+                } else {
+                    status = context.getString(R.string.widget_quiet, theirName);
+                }
+                cool = coolEnd > now
+                        ? context.getString(R.string.widget_wait, clock(coolEnd - now))
+                        : context.getString(R.string.widget_ready);
+                hasState = true;
+            } catch (RuntimeException e) {
+                // кривой снимок — показываем заготовку
+            }
+        }
+        if (!hasState) {
+            status = context.getString(R.string.widget_empty);
+            cool = context.getString(R.string.widget_dots);
+        }
+
+        views.setTextViewText(R.id.widget_my, my);
+        views.setTextViewText(R.id.widget_their, their);
+        views.setTextViewText(R.id.widget_names, names(context, myName, theirName));
+        views.setTextViewText(R.id.widget_status, status);
+        views.setTextViewText(R.id.widget_cool, cool);
+        views.setImageViewResource(R.id.widget_dot, online ? R.drawable.dot_on : R.drawable.dot_off);
+
+        Intent open = new Intent(context, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent content = PendingIntent.getActivity(
+                context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        views.setOnClickPendingIntent(R.id.widget_root, content);
+        return views;
+    }
+
+    private static String optName(JSONObject data, String key) {
+        String value = data.optString(key, null);
+        if (value == null || value.isEmpty() || value.length() > 24) return null;
+        return value;
+    }
+
+    private static String names(Context context, String myName, String theirName) {
+        if (myName == null && theirName == null) return context.getString(R.string.widget_names_empty);
+        return (myName == null ? "…" : myName) + "  ·  " + (theirName == null ? "…" : theirName);
+    }
+
+    /** «5 мин назад» / «2 ч назад» — коротко, как на сайте. */
+    private static String ago(Context context, long ms) {
+        long min = ms / 60_000L;
+        if (min < 1) return context.getString(R.string.widget_just_now);
+        if (min < 60) return context.getString(R.string.widget_min_ago, min);
+        long hours = min / 60;
+        if (hours < 24) return context.getString(R.string.widget_hour_ago, hours);
+        return context.getString(R.string.widget_day_ago, hours / 24);
+    }
+
+    /** мм:сс, а больше часа — ч:мм:сс. */
+    private static String clock(long ms) {
+        long total = (ms + 999) / 1000;
+        long hours = total / 3600;
+        long minutes = (total % 3600) / 60;
+        long seconds = total % 60;
+        if (hours > 0) return hours + ":" + pad(minutes) + ":" + pad(seconds);
+        return minutes + ":" + pad(seconds);
+    }
+
+    private static String pad(long value) {
+        return value < 10 ? "0" + value : String.valueOf(value);
+    }
+}

@@ -397,3 +397,37 @@ test('демо-хранилище умеет то же самое', async () => 
   assert.notEqual(await b.list(), null);
   assert.equal(b.snapshot.pulse[0].blob, 'PULSE-2');
 });
+
+// ---------------------------------------------------------------- мост в приложение для Android
+
+test('мост: без приложения вызовы молчат, с мостом — доходят', async () => {
+  const { appNotify, appState, hasAppBridge } = await import('../docs/js/bridge.js');
+  assert.equal(hasAppBridge(), false);
+  assert.doesNotThrow(() => {
+    appNotify('plus', 'привет', 'текст');
+    appState({ my: 1 });
+  });
+
+  const calls = [];
+  globalThis.KittyBridge = {
+    notify: (kind, title, text) => calls.push(['notify', kind, title, text]),
+    state: (json) => calls.push(['state', json]),
+  };
+  try {
+    assert.equal(hasAppBridge(), true);
+    appNotify('online', 'кто-то в сети', 'загляни');
+    appState({ my: 3, their: 4 });
+    assert.deepEqual(calls, [
+      ['notify', 'online', 'кто-то в сети', 'загляни'],
+      ['state', '{"my":3,"their":4}'],
+    ]);
+    // мост, который кидается исключениями, не роняет страничку
+    globalThis.KittyBridge = { notify() { throw new Error('boom'); }, state() { throw new Error('boom'); } };
+    assert.doesNotThrow(() => {
+      appNotify('plus', 'x');
+      appState({});
+    });
+  } finally {
+    delete globalThis.KittyBridge;
+  }
+});
