@@ -943,3 +943,18 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 @media (prefers-reduced-motion: reduce) {
   .icon-btn.is-new::after { animation: none; }
 }
+
+.lines__filter { justify-content: flex-start; gap: 6px; margin-bottom: 4px; }
+.lines__filter .chip { font-size: .72rem; padding: 5px 9px; }
+.lines__group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: .74rem;
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.lines__group-title .lines__section-count { background: var(--chip-bg); color: var(--ink-faint); }

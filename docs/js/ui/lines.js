@@ -1,6 +1,8 @@
 // Реплики героя: что он говорит в окошке. Здесь можно написать свои фразы, спрятать любые
 // (и встроенные тоже), удалить свои и подарить фразу напарнику — его герой будет её говорить.
-// Всё это текст в зашифрованном профиле (см. core/profile.js): без секретного слова не прочитать.
+// Встроенных реплик у героя несколько сотен, поэтому они разложены по случаям жизни и
+// показываются группами с фильтром. Всё это текст в зашифрованном профиле (см. core/profile.js):
+// без секретного слова не прочитать.
 
 import { LINE_CHARS, LINE_EVENTS, LINE_LIMIT, SENT_LINE_LIMIT } from '../core/profile.js';
 import { T } from '../text.js';
@@ -10,9 +12,12 @@ import { ICONS } from './icons.js';
 const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
 
 /** Разделы сверху вниз: сначала самое личное. */
-const SECTIONS = ['gift', 'mine', 'sent', 'builtin'];
+const SECTIONS = ['gift', 'mine', 'sent'];
 /** Сколько строк показываем в разделе, пока не нажали «ещё». */
-const PAGE = { gift: 6, mine: 8, sent: 6, builtin: 12 };
+const PAGE = { gift: 6, mine: 8, sent: 6 };
+/** Встроенные: сколько строк в группе случая жизни и сколько в отфильтрованном списке. */
+const GROUP_PAGE = 4;
+const FILTER_PAGE = 40;
 const ARM_MS = 4000;
 
 /**
@@ -22,7 +27,8 @@ const ARM_MS = 4000;
  */
 export function linesSheet({ on }) {
   let model = { items: [], partner: '', canAdd: true, canSend: true, mine: 0, sent: 0 };
-  const limit = { ...PAGE };
+  const limit = { ...PAGE };   // раскрытые «показать ещё» разделы и группы
+  let builtinFilter = null;    // какой случай жизни показывать из встроенных (null — все)
   let rendered = null;
 
   const body = h('div', { class: 'settings__body' });
@@ -119,16 +125,17 @@ export function linesSheet({ on }) {
     count.textContent = `${T.linesCount(model.mine, LINE_LIMIT)} · ${T.galBadgeSent(model.partner)}: ${model.sent}/${SENT_LINE_LIMIT}`;
   }
 
-  // -------------------------------------------------- список реплик
+  // -------------------------------------------------- строки и разделы
   function sectionTitle(kind) {
     if (kind === 'gift') return T.linesGifts(model.partner);
     if (kind === 'mine') return T.linesMine;
-    if (kind === 'sent') return T.linesSent(model.partner);
-    return T.linesBuiltins;
+    return T.linesSent(model.partner);
   }
 
+  const evOf = (item) => item.ev ?? 'idle';
+
   function row(item) {
-    const label = T.lineEvents[item.ev] ?? T.lineEvents.idle;
+    const label = T.lineEvents[evOf(item)] ?? T.lineEvents.idle;
     // отправленные фразы живут в окошке напарника — у себя их можно только забрать
     const sayable = item.kind !== 'sent';
     const say = sayable
@@ -148,10 +155,11 @@ export function linesSheet({ on }) {
       tools.append(mute);
     }
     if (item.kind !== 'builtin') {
-      const title = item.kind === 'sent' ? T.linesUnsend : item.kind === 'gift' ? T.linesGiftDelete : T.linesRemove;
-      const del = h('button', { class: 'icon-btn line__del', type: 'button', title, 'aria-label': title }, svg(ICONS.trash));
+      const label2 = item.kind === 'sent' ? T.linesUnsend : item.kind === 'gift' ? T.linesGiftDelete : T.linesRemove;
+      const del = h('button', { class: 'icon-btn line__del', type: 'button', title: label2, 'aria-label': label2 }, svg(ICONS.trash));
       let armed = 0;
       del.addEventListener('click', () => {
+        // первый клик «взводит» корзинку, второй — удаляет (чтобы не стереть случайно)
         if (Date.now() > armed) {
           armed = Date.now() + ARM_MS;
           del.classList.add('is-armed');
@@ -168,38 +176,95 @@ export function linesSheet({ on }) {
     return h('div', { class: `line${item.muted ? ' is-muted' : ''}`, 'data-kind': item.kind }, say, tools);
   }
 
+  /** Кнопка «показать ещё» / «свернуть» для раскрытого куска списка. */
+  function moreButton(key, hidden, wrap) {
+    const more = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, `${T.linesMore} (${hidden})`);
+    more.addEventListener('click', () => {
+      limit[key] = (limit[key] ?? 0) + (key.startsWith('builtin') ? GROUP_PAGE * 4 : PAGE[key] * 2);
+      render();
+    });
+    wrap.append(more);
+  }
+
   function section(kind, items) {
+    const cap = limit[kind] ?? PAGE[kind];
     const wrap = h('section', { class: 'lines__section' },
       h('h3', { class: 'eyebrow lines__section-title' }, sectionTitle(kind),
         h('span', { class: 'lines__section-count' }, String(items.length))));
-    const visible = items.slice(0, limit[kind]);
+    const visible = items.slice(0, cap);
     for (const item of visible) wrap.append(row(item));
-    if (!items.length && (kind === 'mine' || kind === 'gift')) {
+    if (!items.length) {
       wrap.append(h('p', { class: 'lines__empty' }, kind === 'mine' ? T.linesEmptyMine : T.linesEmptyGifts(model.partner)));
     }
-    if (items.length > visible.length) {
-      const more = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' },
-        `${T.linesMore} (${items.length - visible.length})`);
-      more.addEventListener('click', () => { limit[kind] += PAGE[kind] * 2; render(); });
-      wrap.append(more);
-    } else if (kind === 'builtin' && limit.builtin > PAGE.builtin) {
-      const less = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, T.linesLess);
-      less.addEventListener('click', () => { limit.builtin = PAGE.builtin; render(); wrap.scrollIntoView?.({ block: 'start' }); });
-      wrap.append(less);
+    if (items.length > visible.length) moreButton(kind, items.length - visible.length, wrap);
+    return wrap;
+  }
+
+  /** Встроенные реплики: фильтр по случаю жизни и группы, чтобы сотни фраз не слипались в одну кучу. */
+  function builtinSection(items) {
+    const wrap = h('section', { class: 'lines__section' },
+      h('h3', { class: 'eyebrow lines__section-title' }, T.linesBuiltins,
+        h('span', { class: 'lines__section-count' }, String(items.length))));
+
+    const filter = h('div', { class: 'chips lines__filter', role: 'group', 'aria-label': T.linesFilter },
+      ...[null, ...LINE_EVENTS].map((kind) => {
+        const chip = h('button', {
+          class: `chip${kind === builtinFilter ? ' is-on' : ''}`, type: 'button',
+          'aria-pressed': String(kind === builtinFilter),
+        }, kind ? T.lineEvents[kind] : T.linesFilterAll);
+        chip.addEventListener('click', () => {
+          builtinFilter = kind;
+          for (const other of filter.children) {
+            other.classList.toggle('is-on', other === chip);
+            other.setAttribute('aria-pressed', String(other === chip));
+          }
+          render();
+        });
+        return chip;
+      }));
+    wrap.append(filter);
+
+    const groups = builtinFilter ? [builtinFilter] : LINE_EVENTS;
+    for (const kind of groups) {
+      const group = items.filter((item) => evOf(item) === kind);
+      if (!group.length) continue;
+      if (!builtinFilter) {
+        wrap.append(h('h4', { class: 'lines__group-title' }, T.lineEvents[kind],
+          h('span', { class: 'lines__section-count' }, String(group.length))));
+      }
+      const key = builtinFilter ? 'builtin' : `builtin:${kind}`;
+      const usual = builtinFilter ? FILTER_PAGE : GROUP_PAGE;
+      const cap = limit[key] ?? usual;
+      const visible = group.slice(0, cap);
+      for (const item of visible) wrap.append(row(item));
+      if (group.length > visible.length) moreButton(key, group.length - visible.length, wrap);
+      else if ((limit[key] ?? 0) > usual) {
+        const less = h('button', { class: 'btn btn--ghost btn--sm lines__more', type: 'button' }, T.linesLess);
+        less.addEventListener('click', () => { delete limit[key]; render(); });
+        wrap.append(less);
+      }
     }
     return wrap;
   }
 
   function render() {
-    const signature = JSON.stringify([model.items.map((it) => [it.id, it.kind, it.muted]), limit, model.partner, model.canAdd, model.canSend]);
+    // подпись дешёвая: встроенных реплик сотни, перечисляем только личное и спрятанное
+    const signature = JSON.stringify([
+      model.items.length,
+      model.items.filter((it) => it.kind !== 'builtin').map((it) => [it.id, it.kind]),
+      model.items.filter((it) => it.muted).map((it) => it.id),
+      limit, builtinFilter, model.partner, model.canAdd, model.canSend,
+    ]);
     if (signature === rendered) return;
     rendered = signature;
     clear(list);
     for (const kind of SECTIONS) {
       const items = model.items.filter((it) => it.kind === kind);
-      if (!items.length && (kind === 'sent' || kind === 'builtin')) continue;
+      if (!items.length && kind === 'sent') continue;
       list.append(section(kind, items));
     }
+    const builtins = model.items.filter((it) => it.kind === 'builtin');
+    if (builtins.length) list.append(builtinSection(builtins));
     updateCount();
   }
 
@@ -207,6 +272,9 @@ export function linesSheet({ on }) {
 
   return {
     dialog,
+
+    /** Открыт ли лист сейчас (пока закрыт — модель можно не пересобирать). */
+    isOpen: () => dialog.open,
 
     /** next: { items: [{ id, kind: 'gift'|'mine'|'sent'|'builtin', ev, text, muted }], partner, canAdd, canSend, mine, sent } */
     update(next) {
