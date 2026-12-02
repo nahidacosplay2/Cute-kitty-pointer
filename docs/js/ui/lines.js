@@ -35,7 +35,9 @@ export function linesSheet({ on }) {
   const title = h('h2', { class: 'settings__title', id: 'lines-title' }, T.linesTitle);
   const closeBtn = h('button', { class: 'icon-btn settings__close', type: 'button', 'aria-label': T.close, title: T.close }, svg(ICONS.cross));
   const card = h('div', { class: 'sheet__card settings__card' }, h('header', { class: 'settings__head' }, title, closeBtn), body);
-  const dialog = h('dialog', { class: 'sheet settings lines', 'aria-labelledby': 'lines-title' }, card);
+  // ВАЖНО: класс-метку листа нельзя называть `lines` — так зовут список внутри (`.lines { display: grid }`),
+  // а авторский `display` перебивает браузерное `dialog:not([open]) { display: none }`: панель не закрывалась бы.
+  const dialog = h('dialog', { class: 'sheet settings sheet--lines', 'aria-labelledby': 'lines-title' }, card);
 
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   closeBtn.addEventListener('click', () => dialog.close());

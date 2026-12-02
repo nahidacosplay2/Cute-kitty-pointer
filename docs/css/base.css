@@ -451,6 +451,11 @@ button.chip:active { transform: scale(.94); }
 @keyframes toast-out { to { opacity: 0; transform: translateY(-16px) scale(.94); } }
 
 /* ---------- диалог ---------- */
+/* Закрытый диалог невидим — та же страховка, что и для [hidden] ниже: авторский `display`
+   у класса листа (например .lines { display: grid }) сильнее браузерного
+   dialog:not([open]) { display: none }, и панель без !important осталась бы на экране навсегда. */
+dialog:not([open]) { display: none !important; }
+
 .sheet {
   width: min(94vw, 440px);
   /* fallback для браузеров без dvh (старые WebView): следующая строка перезапишет */

@@ -489,8 +489,9 @@ test('все CSS-классы, которые ставит код, объявл�
     }
   })(new URL('../docs/js/', import.meta.url).pathname);
 
-  // классы-метки: их ставит код, чтобы искать свои же элементы (стили им не нужны)
-  const MARKERS = new Set(['gallery', 'settings__main']);
+  // классы-метки: их ставит код, чтобы искать свои же элементы (стили им не нужны).
+  // sheet--lines — метка листа «Реплики»; называть её `lines` нельзя (см. тест про диалоги).
+  const MARKERS = new Set(['gallery', 'settings__main', 'sheet--lines']);
 
   const missing = new Set();
   for (const file of files) {
@@ -506,4 +507,39 @@ test('все CSS-классы, которые ставит код, объявл�
     }
   }
   assert.deepEqual([...missing], [], 'класс без стилей — это «голый» элемент в интерфейсе');
+});
+
+test('классы листов-диалогов не перебивают «закрытый диалог невидим»', () => {
+  const cssDir = new URL('../docs/css/', import.meta.url).pathname;
+  let css = '';
+  for (const file of readdirSync(cssDir)) if (file.endsWith('.css')) css += readFileSync(join(cssDir, file), 'utf8');
+
+  // классы, у которых в авторских стилях задан display: такой класс на <dialog> сделал бы
+  // панель вечной — author-правило сильнее браузерного dialog:not([open]) { display: none }
+  const withDisplay = new Set();
+  for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/display\s*:/.test(rule[2])) continue;
+    for (const sel of rule[1].split(',')) {
+      for (const m of sel.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) withDisplay.add(m[1]);
+    }
+  }
+  assert.ok(withDisplay.size > 5, 'сканер стилей что-то нашёл');
+
+  const sheetsDir = new URL('../docs/js/ui/', import.meta.url).pathname;
+  const found = [];
+  const collisions = [];
+  for (const file of readdirSync(sheetsDir)) {
+    if (!file.endsWith('.js')) continue;
+    const source = readFileSync(join(sheetsDir, file), 'utf8');
+    for (const m of source.matchAll(/h\('dialog',\s*\{\s*class:\s*'([^']+)'/g)) {
+      const names = m[1].split(/\s+/).filter(Boolean);
+      found.push(`${file}: ${names.join(' ')}`);
+      for (const name of names) if (withDisplay.has(name)) collisions.push(`${file} → .${name} задаёт display`);
+    }
+  }
+  assert.ok(found.length >= 4, `нашлись диалоги-листы: ${found.join(' | ')}`);
+  assert.deepEqual(collisions, [], 'иначе панель открывается и не убирается');
+
+  // и страховка в стилях на месте
+  assert.ok(/dialog:not\(\[open\]\)\s*\{\s*display:\s*none/.test(css), 'правило «закрытый диалог невидим»');
 });
