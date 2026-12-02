@@ -7,7 +7,9 @@
 import { PROFILES } from './config.js';
 import { USERS } from './core/ledger.js';
 import { PART_BYTES, joinBytes, newPicId, openPart, sealPart, sha256, splitBytes } from './core/media.js';
-import { PIC_LIMIT, PIC_PARTS_LIMIT, cleanName, cleanPic, emptyProfile, openProfile, sealProfile } from './core/profile.js';
+import {
+  MUTE_LIMIT, PIC_LIMIT, PIC_PARTS_LIMIT, SENT_LIMIT, cleanName, cleanPic, cleanSent, emptyProfile, openProfile, sealProfile,
+} from './core/profile.js';
 import { parsePicKey, picKey } from './core/vault-format.js';
 
 export const MAX_PIC_BYTES = PART_BYTES * PIC_PARTS_LIMIT;
@@ -235,6 +237,64 @@ export class People {
 
   canAddPic() {
     return this.profile(this.me).pics.length < PIC_LIMIT;
+  }
+
+  // ---------- подарки: картинки, присланные друг другу ----------
+
+  /** Картинки, которые `user` отправил напарнику (лежат в его профиле, подписаны им). */
+  sentBy(user) {
+    return this.profile(user).sent ?? [];
+  }
+
+  /** Подарки мне: чужие отправленные картинки с моим именем в поле `to`. */
+  giftsForMe() {
+    const partner = USERS.find((user) => user !== this.me);
+    return this.sentBy(partner).filter((pic) => pic.to === this.me);
+  }
+
+  canSendPic() {
+    return this.sentBy(this.me).length < SENT_LIMIT;
+  }
+
+  /** Отправляет картинку напарнику: кусочки в альбом, описание — в мой подписанный профиль. */
+  async sendPic(image, meta, to) {
+    if (!this.canSendPic()) throw new TooManyPicsError();
+    const uploaded = await this.#upload(image, meta);
+    const pic = cleanSent({ ...uploaded, when: meta.when, focus: meta.focus, to, by: this.me }, [to]);
+    if (!pic) throw new Error('bad picture description');
+    try {
+      await this.#save((p) => {
+        if ((p.sent ?? []).length >= SENT_LIMIT) throw new TooManyPicsError();
+        p.sent = [...(p.sent ?? []), pic];
+      });
+    } catch (err) {
+      this.#discard(pic);
+      throw err;
+    }
+    return pic;
+  }
+
+  /** Забрать подарок обратно: описание из профиля, кусочки из альбома. */
+  async removeSent(id) {
+    const pic = this.sentBy(this.me).find((p) => p.id === id);
+    if (!pic) return;
+    await this.#save((p) => { p.sent = (p.sent ?? []).filter((it) => it.id !== id); });
+    this.#discard(pic);
+  }
+
+  // ---------- «убрать из разговора» ----------
+
+  isMuted(id) {
+    return (this.profile(this.me).muted ?? []).includes(id);
+  }
+
+  /** muted=true — картинка не участвует в окошке реплик (но остаётся в галерее). */
+  setMuted(id, muted) {
+    return this.#save((p) => {
+      const list = p.muted ?? [];
+      if (muted && !list.includes(id) && list.length < MUTE_LIMIT) p.muted = [...list, id];
+      if (!muted && list.includes(id)) p.muted = list.filter((it) => it !== id);
+    });
   }
 
   /** Добавляет картинку для диалога. meta: { w, h, when, focus } */

@@ -285,7 +285,7 @@ const HISTORY_SHORT = 6;
 /**
  * @param me        кто вошёл
  * @param speaker   имя персонажа, который «говорит» в облачке
- * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, settings(), nextHero() }
+ * @param on        обработчики: { give(delta, button), logout(), toggleSound() → bool, settings(), gallery(), nextHero() }
  */
 export function mainView({ me, speaker, typewriter, on }) {
   const profile = PROFILES[me];
@@ -307,6 +307,7 @@ export function mainView({ me, speaker, typewriter, on }) {
   };
   soundBtn.addEventListener('click', () => setSoundIcon(on.toggleSound()));
   const logoutBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.logout, title: T.logout, onClick: on.logout }, svg(ICONS.logout));
+  const galleryBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': T.galTitle, title: T.galTitle, onClick: on.gallery }, svg(ICONS.image));
 
   // «я» в шапке — это кнопка настроек: аватарка (с огоньком связи), имя и шестерёнка
   const whoBtn = h('button', { class: 'who', type: 'button', title: T.settings, 'aria-label': T.settings, onClick: on.settings },
@@ -316,7 +317,7 @@ export function mainView({ me, speaker, typewriter, on }) {
   const top = h('header', { class: 'top' },
     h('a', { class: 'brand', href: asset('?choose'), title: T.switchKitty },
       sticker('plus', { width: 46, height: 45 }), h('span', null, 'Good Kitty', h('br'), 'Points')),
-    h('div', { class: 'top__actions' }, whoBtn, soundBtn, logoutBtn));
+    h('div', { class: 'top__actions' }, whoBtn, galleryBtn, soundBtn, logoutBtn));
 
   // --- герой: две картинки одна над другой, чтобы плавно сменять их
   const line = h('p', { class: 'hero__line' });
