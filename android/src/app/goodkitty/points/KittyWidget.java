@@ -33,12 +33,11 @@ final class KittyWidget {
 
         String myName = null;
         String theirName = null;
-        String status;
-        String cool;
         String my = "—";
         String their = "—";
         boolean online = false;
-        boolean hasState = false;
+        String status = context.getString(R.string.widget_empty);
+        String cool = context.getString(R.string.widget_dots);
 
         String json = KittyBridge.prefs(context).getString(KittyBridge.PREF_STATE, null);
         if (json != null) {
@@ -64,14 +63,9 @@ final class KittyWidget {
                 cool = coolEnd > now
                         ? context.getString(R.string.widget_wait, clock(coolEnd - now))
                         : context.getString(R.string.widget_ready);
-                hasState = true;
-            } catch (RuntimeException e) {
-                // кривой снимок — показываем заготовку
+            } catch (RuntimeException | org.json.JSONException e) {
+                // кривой снимок — остаётся заготовка выше
             }
-        }
-        if (!hasState) {
-            status = context.getString(R.string.widget_empty);
-            cool = context.getString(R.string.widget_dots);
         }
 
         views.setTextViewText(R.id.widget_my, my);
