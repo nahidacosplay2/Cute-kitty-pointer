@@ -42,7 +42,10 @@ export function gallerySheet({ on, picBytes }) {
   const grid = h('div', { class: 'gal' });
   const note = h('p', { class: 'settings__note' });
   const lead = h('p', { class: 'settings__lead' });
-  const main = h('div', { class: 'settings__main' }, lead, grid, note);
+  // появляется, только если котик удалял встроенные картинки: всё можно вернуть разом
+  const restore = h('button', { class: 'btn btn--ghost btn--sm gal__restore', type: 'button', hidden: true }, T.galRestore);
+  restore.addEventListener('click', () => on.restoreBuiltins());
+  const main = h('div', { class: 'settings__main' }, lead, restore, grid, note);
 
   // -------------------------------------------------- выбор картинки: себе или напарнику
   /** Кнопка + скрытый input[type=file]: читает картинку и передаёт её дальше. */
@@ -130,9 +133,13 @@ export function gallerySheet({ on, picBytes }) {
   // ------------------------------------------------------------ сетка картинок
   let shown = null;
   function render() {
-    const signature = JSON.stringify([model.items.map((it) => [it.id, it.kind, it.muted]), model.pinned, model.canSend, model.canAdd]);
+    const signature = JSON.stringify([
+      model.items.map((it) => [it.id, it.kind, it.muted, Boolean(it.fav)]),
+      model.pinned, model.canSend, model.canAdd, model.canDrop, model.dropped,
+    ]);
     if (signature === shown) return;
     shown = signature;
+    restore.hidden = !model.dropped;
     clear(grid);
     for (const item of model.items) grid.append(itemCard(item));
     grid.hidden = model.items.length === 0;
@@ -160,6 +167,14 @@ export function gallerySheet({ on, picBytes }) {
 
     const tools = h('div', { class: 'gal__tools' });
     if (item.kind !== 'sent') {
+      // сердечко: картинка из избранного крутится в окошке чаще (звёздочка уже значит «сейчас в окошке»)
+      const fav = h('button', {
+        class: `icon-btn gal__fav${item.fav ? ' is-on' : ''}`, type: 'button',
+        'aria-pressed': String(Boolean(item.fav)),
+        title: item.fav ? T.galUnfav : T.galFav, 'aria-label': item.fav ? T.galUnfav : T.galFav,
+      }, svg(ICONS.heart));
+      fav.addEventListener('click', () => on.fav(item.id, !item.fav));
+      tools.append(fav);
       const mute = h('button', {
         class: 'icon-btn gal__mute', type: 'button',
         'aria-pressed': String(Boolean(item.muted)),
@@ -168,9 +183,12 @@ export function gallerySheet({ on, picBytes }) {
       mute.addEventListener('click', () => on.toggle(item.id, !item.muted));
       tools.append(mute);
     }
-    // удалить можно всё, кроме встроенных картинок (их можно только убрать из разговора)
-    if (item.kind !== 'builtin') {
-      const label = item.kind === 'sent' ? T.galUnsend : item.kind === 'gift' ? T.galGiftDelete : T.galRemove;
+    // удалить можно всё; встроенные — только если в окошке останется достаточно картинок
+    if (item.kind !== 'builtin' || model.canDrop) {
+      const label = item.kind === 'sent' ? T.galUnsend
+        : item.kind === 'gift' ? T.galGiftDelete
+        : item.kind === 'builtin' ? T.galDropBuiltin
+        : T.galRemove;
       const del = h('button', { class: 'icon-btn gal__del', type: 'button', title: label, 'aria-label': label }, svg(ICONS.trash));
       let armed = 0;
       del.addEventListener('click', () => {
@@ -183,6 +201,7 @@ export function gallerySheet({ on, picBytes }) {
         }
         if (item.kind === 'sent') on.removeSent(item.id);
         else if (item.kind === 'gift') on.removeGift(item.id);
+        else if (item.kind === 'builtin') on.dropBuiltin(item.id);
         else on.removeMine(item.id);
       });
       tools.append(del);

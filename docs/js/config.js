@@ -71,6 +71,12 @@ export const PROFILES = {
       { id: 'arisu-smile', src: 'assets/img/arisu-smile.webp', width: 794, height: 720, focus: [47, 50], when: ['day', 'evening'] },
       { id: 'arisu-night', src: 'assets/img/arisu-night.webp', width: 846, height: 744, focus: [62, 30], when: ['evening', 'night'] },
       { id: 'arisu-sleepy', src: 'assets/img/arisu-sleepy.webp', width: 900, height: 997, focus: [42, 52], when: ['night', 'morning'] },
+      { id: 'arisu-morning', src: 'assets/img/arisu-morning.webp', width: 768, height: 768, focus: [50, 28], when: ['morning'] },
+      { id: 'arisu-play', src: 'assets/img/arisu-play.webp', width: 768, height: 768, focus: [50, 25], when: ['day'] },
+      { id: 'arisu-sunset', src: 'assets/img/arisu-sunset.webp', width: 768, height: 768, focus: [50, 25], when: ['evening'] },
+      { id: 'arisu-stars', src: 'assets/img/arisu-stars.webp', width: 768, height: 768, focus: [50, 22], when: ['night'] },
+      // без when — «просто»: подходит любому времени суток
+      { id: 'arisu-cat', src: 'assets/img/arisu-cat.webp', width: 768, height: 768, focus: [76, 22] },
     ],
     // цвета салюта и фоновых искорок
     sparkle: ['#ffffff', '#9df4ff', '#63e6ff', '#7aa8ff', '#c9e5fb'],
@@ -90,6 +96,12 @@ export const PROFILES = {
       { id: 'ibuki-hero', src: 'assets/img/ibuki-hero.webp', width: 900, height: 1044, cutout: true },
       { id: 'ibuki-meadow', src: 'assets/img/ibuki-meadow.webp', width: 900, height: 840, focus: [42, 46], when: ['morning', 'day'] },
       { id: 'ibuki-beach', src: 'assets/img/ibuki-beach.webp', width: 706, height: 600, focus: [50, 50], when: ['day'] },
+      { id: 'ibuki-morning', src: 'assets/img/ibuki-morning.webp', width: 768, height: 768, focus: [50, 30], when: ['morning'] },
+      { id: 'ibuki-butterfly', src: 'assets/img/ibuki-butterfly.webp', width: 768, height: 768, focus: [50, 28], when: ['day'] },
+      { id: 'ibuki-sunset', src: 'assets/img/ibuki-sunset.webp', width: 768, height: 768, focus: [50, 28], when: ['evening'] },
+      { id: 'ibuki-night', src: 'assets/img/ibuki-night.webp', width: 768, height: 768, focus: [50, 28], when: ['night'] },
+      // без when — «просто»: подходит любому времени суток
+      { id: 'ibuki-cat', src: 'assets/img/ibuki-cat.webp', width: 768, height: 768, focus: [78, 28] },
     ],
     sparkle: ['#ffffff', '#ffd23a', '#ffb216', '#ff8a5c', '#ff6b6b'],
     wave: 'triangle',

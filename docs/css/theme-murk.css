@@ -62,6 +62,8 @@
 }
 /* пиксельная сетка, как в старой игре */
 .theme-murk .scene::before {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   inset: 0;
@@ -74,6 +76,8 @@
 }
 /* падающая звезда */
 .theme-murk .scene::after {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   top: 8%;
@@ -189,6 +193,8 @@
   padding: 20px 20px 18px;
 }
 .theme-murk .hero__bubble::before {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: attr(data-speaker);
   position: absolute;
   top: -15px;
@@ -204,6 +210,8 @@
 }
 /* мигающий треугольничек «дальше», как в диалогах старых RPG */
 .theme-murk .hero__bubble::after {
+  /* чистая декорация: тапы проходят насквозь к картинке и облачку */
+  pointer-events: none;
   content: '';
   position: absolute;
   right: 14px;

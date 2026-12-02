@@ -13,9 +13,12 @@ import { cryptoAvailable } from './core/crypto.js';
 import { ApiError, readVault } from './core/github.js';
 import { WrongPasswordError, deriveAppKeys, loadVerifyKeys } from './core/keys.js';
 import { CooldownError, USERS } from './core/ledger.js';
-import { LINE_LIMIT, PIC_LIMIT } from './core/profile.js';
+import { FAV_LIMIT, LINE_LIMIT, MIN_PICS_TO_DROP, PIC_LIMIT } from './core/profile.js';
 import { candidatesFor, pickHero, slotOf } from './heroes.js';
-import { BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooManyLinesError, TooManyPicsError } from './people.js';
+import {
+  BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooFewPicsError, TooManyDroppedError, TooManyFavsError,
+  TooManyLinesError, TooManyPicsError,
+} from './people.js';
 import { Presence } from './presence.js';
 import { clearSession, isRemembered, loadSession, saveSession } from './session.js';
 import { T, builtinLines, formatCountdown, formatWait, rankOf, voice as makeVoice } from './text.js';
@@ -153,6 +156,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     heroTurn: 0,         // сколько раз котик сам пролистал картинку
     heroPinned: null,    // картинка, выбранная в галерее «показать сейчас»
     heroPics: builtinHeroes,
+    heroFavs: [],            // избранное котика: такие картинки крутятся в окошке чаще
     heroEntries: new Map(), // свои картинки для диалога: отпечаток → { src, … }
     heroShown: false,
     lines: null,         // лист «Реплики»
@@ -303,7 +307,7 @@ function updateHero(state) {
   const slot = slotOf();
   // картинка, выбранная в галерее, держится в окошке, пока котик сам не пролистает дальше
   const pick = (state.heroPinned && state.heroPics.find((p) => p.id === state.heroPinned))
-    || pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn);
+    || pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn, state.heroFavs);
   if (!pick) return;
   if (pick.src) {
     state.heroShown = true;
@@ -351,11 +355,15 @@ function refreshHeroPics(state) {
     entry.focus = pic.focus;
     if (!entry.broken && !muted.has(pic.id)) custom.push(entry);
   }
-  // встроенные картинки можно выключить совсем (галочка в настройках) или по одной (галерея);
-  // если своих нет вовсе — встроенные остаются, чтобы окошко не пустовало
+  // встроенные картинки можно выключить совсем (галочка в настройках), спрятать по одной
+  // (глазик в галерее) или удалить из галереи совсем (корзинка); если своих нет вовсе —
+  // встроенные остаются, чтобы окошко не пустовало
+  const dropped = new Set(mine?.dropped ?? []);
   const wantBuiltins = mine?.builtins !== false;
-  const builtins = (wantBuiltins || !custom.length ? builtinHeroes : []).filter((b) => !muted.has(b.id));
+  const builtins = (wantBuiltins || !custom.length ? builtinHeroes : [])
+    .filter((b) => !muted.has(b.id) && !dropped.has(b.id));
   state.heroPics = [...custom, ...builtins];
+  state.heroFavs = mine?.fav ?? [];
   if (state.heroPinned && !state.heroPics.some((p) => p.id === state.heroPinned)) state.heroPinned = null;
   updateHero(state);
 }
@@ -684,6 +692,9 @@ function explainError(err) {
   if (err instanceof PicTooBigError) return T.imgHuge;
   if (err instanceof TooManyPicsError) return T.setPicsLimit(PIC_LIMIT);
   if (err instanceof TooManyLinesError) return T.linesLimit(LINE_LIMIT);
+  if (err instanceof TooManyFavsError) return T.galFavLimit(FAV_LIMIT);
+  if (err instanceof TooFewPicsError) return T.galDropLimit(MIN_PICS_TO_DROP);
+  if (err instanceof TooManyDroppedError) return T.galDropCap;
   if (err instanceof BadLineError) return T.linesEmptyText;
   if (!(err instanceof ApiError)) return T.errGeneric; // дело не в связи — не будем на неё наговаривать
   const kind = linkProblem(err);
@@ -827,18 +838,35 @@ async function pollLoop(state) {
 function galleryModel(state) {
   const { people } = state;
   const partnerName = nameOf(partner);
-  if (!people) return { items: [], pinned: state.heroPinned, canSend: false, partner: partnerName, mode: state.mode };
-  const muted = people.profile(me).muted ?? [];
-  const of = (pic, kind) => ({ id: pic.id, kind, when: pic.when, muted: muted.includes(pic.id), load: () => people.url(pic) });
+  if (!people) {
+    return {
+      items: [], pinned: state.heroPinned, canSend: false, canAdd: false, canDrop: false, dropped: 0,
+      partner: partnerName, mode: state.mode,
+    };
+  }
+  const mine = people.profile(me);
+  const muted = mine.muted ?? [];
+  const fav = new Set(mine.fav ?? []);
+  const dropped = new Set(mine.dropped ?? []);
+  const of = (pic, kind) => ({
+    id: pic.id, kind, when: pic.when, muted: muted.includes(pic.id), fav: fav.has(pic.id), load: () => people.url(pic),
+  });
   return {
     items: [
-      ...builtinHeroes.map((b) => ({ id: b.id, kind: 'builtin', when: b.when, muted: muted.includes(b.id), load: () => Promise.resolve(b.src) })),
+      ...builtinHeroes
+        .filter((b) => !dropped.has(b.id))
+        .map((b) => ({ id: b.id, kind: 'builtin', when: b.when, muted: muted.includes(b.id), fav: fav.has(b.id), load: () => Promise.resolve(b.src) })),
       ...people.profile(me).pics.map((pic) => of(pic, 'mine')),
       ...people.giftsForMe().map((pic) => of(pic, 'gift')),
       ...people.sentBy(me).map((pic) => of(pic, 'sent')),
     ],
     pinned: state.heroPinned,
     canSend: people.canSendPic(),
+    // места под свою картинку нет — кнопка «Добавить себе» объяснит это сразу, а не после выбора файла
+    canAdd: people.canAddPic(),
+    // удалять встроенные картинки можно, пока в окошке остаётся минимум пять
+    canDrop: people.canDropBuiltin(),
+    dropped: dropped.size,
     partner: partnerName,
     mode: state.mode,
   };
@@ -882,6 +910,32 @@ function galleryHandlers(state) {
       return true;
     },
     toggle: (id, muted) => change((people) => people.setMuted(id, muted), muted ? T.galMutedOn : T.galMutedOff),
+    fav: async (id, on) => {
+      const ok = await change((people) => people.setFav(id, on), on ? T.galFavAdded : T.galFavRemoved);
+      if (ok) {
+        state.heroFavs = state.people.profile(me).fav ?? [];
+        updateHero(state);
+        syncGallery(state);
+      }
+      return ok;
+    },
+    dropBuiltin: async (id) => {
+      const ok = await change((people) => people.dropBuiltin(id), T.galDropped);
+      if (ok) {
+        if (state.heroPinned === id) state.heroPinned = null;
+        refreshHeroPics(state);
+        syncGallery(state);
+      }
+      return ok;
+    },
+    restoreBuiltins: async () => {
+      const ok = await change((people) => people.restoreDropped(), T.galRestored);
+      if (ok) {
+        refreshHeroPics(state);
+        syncGallery(state);
+      }
+      return ok;
+    },
     removeMine: async (id) => {
       const ok = await change((people) => people.removePic(id), T.galRemoved);
       if (ok && state.heroPinned === id) state.heroPinned = null;
