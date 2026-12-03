@@ -24,6 +24,8 @@
     <string name="widget_quiet">%1$s пока тихо-тихо…</string>
     <string name="widget_wait">⏳ ещё %1$s до подарка</string>
     <string name="widget_ready">✨ можно дарить очко!</string>
+    <string name="widget_fresh_one">🔥 там новинка!</string>
+    <string name="widget_fresh_many">🔥 нового: %1$d</string>
     <string name="widget_just_now">только что</string>
     <string name="widget_min_ago">%1$d мин назад</string>
     <string name="widget_hour_ago">%1$d ч назад</string>

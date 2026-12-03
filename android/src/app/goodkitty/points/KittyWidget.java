@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONObject;
@@ -36,6 +37,7 @@ final class KittyWidget {
         String my = "—";
         String their = "—";
         boolean online = false;
+        int fresh = 0; // сколько подарков (картинок и фраз) котик ещё не посмотрел
         String status = context.getString(R.string.widget_empty);
         String cool = context.getString(R.string.widget_dots);
 
@@ -63,6 +65,7 @@ final class KittyWidget {
                 cool = coolEnd > now
                         ? context.getString(R.string.widget_wait, clock(coolEnd - now))
                         : context.getString(R.string.widget_ready);
+                fresh = Math.max(0, data.optInt("fresh", 0));
             } catch (RuntimeException | org.json.JSONException e) {
                 // кривой снимок — остаётся заготовка выше
             }
@@ -74,6 +77,14 @@ final class KittyWidget {
         views.setTextViewText(R.id.widget_status, status);
         views.setTextViewText(R.id.widget_cool, cool);
         views.setImageViewResource(R.id.widget_dot, online ? R.drawable.dot_on : R.drawable.dot_off);
+        // огонёк «там новое»: те же огоньки, что горят на кнопках галереи и реплик на сайте
+        if (fresh > 0) {
+            views.setTextViewText(R.id.widget_fresh, context.getString(
+                    fresh == 1 ? R.string.widget_fresh_one : R.string.widget_fresh_many, fresh));
+            views.setViewVisibility(R.id.widget_fresh, View.VISIBLE);
+        } else {
+            views.setViewVisibility(R.id.widget_fresh, View.GONE);
+        }
 
         Intent open = new Intent(context, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

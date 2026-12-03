@@ -202,6 +202,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         sound.play('tap');
         state.fresh.pics = 0; // посмотрели — огонёк гаснет
         view.setFresh(state.fresh);
+        pushAppState(state);
         syncGallery(state);
         gallery.open();
       },
@@ -218,6 +219,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         sound.play('tap');
         state.fresh.lines = 0;
         view.setFresh(state.fresh);
+        pushAppState(state);
         lines.update(linesModel(state)); // собираем свежий список перед открытием
         lines.open();
       },
@@ -646,6 +648,8 @@ function pushAppState(state) {
     online: info.state === 'online',
     seenAt: info.state === 'unknown' ? 0 : (info.at ?? 0),
     coolEnd: left > 0 ? Date.now() + left : 0,
+    // сколько подарков ещё не посмотрели: виджет покажет огонёк «там новое»
+    fresh: (state.fresh?.pics ?? 0) + (state.fresh?.lines ?? 0),
     mode: state.mode,
     at: Date.now(),
   });
@@ -1078,6 +1082,7 @@ function announceGifts(state) {
   if (!fresh.length) return;
   state.fresh.pics += fresh.length;
   state.view?.setFresh(state.fresh);
+  pushAppState(state); // виджет: огонёк «там новое» загорается сразу
   notify({ kind: 'plus', icon: '🖼', title: shout('gotPic'), ms: 8000 });
   appNotify('gift', shout('gotPic'), T.galGiftNews(nameOf(partner)));
   sound.play('hello');
@@ -1183,6 +1188,7 @@ function announceLines(state) {
   if (!fresh.length) return;
   state.fresh.lines += fresh.length;
   state.view?.setFresh(state.fresh);
+  pushAppState(state);
   const line = voice.say('gotLine');
   say(state, line, LINE_HOLD_MS);
   // в цитате подставляем имена: фраза хранится с {partner} и {me}
