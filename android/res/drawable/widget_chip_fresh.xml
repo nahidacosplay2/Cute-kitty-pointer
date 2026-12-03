@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пилюля «там новое» на виджете: розовая, чтобы не путать с жёлтым таймером подарка. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FF8FB1" />
+    <corners android:radius="20dp" />
+</shape>

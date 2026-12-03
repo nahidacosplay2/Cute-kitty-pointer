@@ -755,3 +755,27 @@ test('подсказки «за что»: большой список, кажд�
   assert.ok(/replay\(dice, 'is-rolling'\)/.test(views) && css.includes('.chip--dice.is-rolling'), 'кубик крутится');
   assert.ok(typeof T.noteDice === 'string' && typeof T.noteDiceMore === 'string', 'подписи кубика в словаре');
 });
+
+test('виджет загорается огоньком «там новое», когда напарник что-то прислал', () => {
+  const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../android/res/layout/widget_kitty.xml', import.meta.url), 'utf8');
+  const strings = readFileSync(new URL('../android/res/values/strings.xml', import.meta.url), 'utf8');
+  const chip = readFileSync(new URL('../android/res/drawable/widget_chip_fresh.xml', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+
+  // сайт присылает счёт новинок в снимке для виджета
+  assert.ok(app.includes('fresh: (state.fresh?.pics ?? 0) + (state.fresh?.lines ?? 0)'), 'в снимке есть счёт новинок');
+  const gifts = app.slice(app.indexOf('function announceGifts'), app.indexOf('function announceLines'));
+  assert.ok(gifts.includes('pushAppState(state)'), 'подарок пришёл — виджет обновляется сразу');
+  const synced = (app.match(/setFresh\(state\.fresh\);[\s\S]{0,40}?pushAppState\(state\);/g) || []).length;
+  assert.ok(synced >= 4, `огоньки синхронизированы с виджетом (${synced} места)`);
+
+  // виджет показывает пилюлю, только когда новинки есть
+  assert.ok(widget.includes('data.optInt("fresh", 0)'), 'виджет читает счёт новинок');
+  assert.ok(widget.includes('R.id.widget_fresh') && widget.includes('setViewVisibility'), 'пилюля показывается и прячется');
+  assert.ok(widget.includes('fresh == 1 ? R.string.widget_fresh_one : R.string.widget_fresh_many'), 'одна новинка и несколько — разные подписи');
+  assert.ok(layout.includes('@+id/widget_fresh'), 'пилюля есть в разметке');
+  assert.ok(layout.includes('android:visibility="gone"'), 'по умолчанию пилюли не видно');
+  assert.ok(strings.includes('widget_fresh_one') && strings.includes('widget_fresh_many'), 'подписи в словаре');
+  assert.ok(chip.includes('#FF8FB1'), 'пилюля розовая — не спутать с жёлтым таймером');
+});
