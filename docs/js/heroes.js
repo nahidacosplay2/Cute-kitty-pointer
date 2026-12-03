@@ -83,6 +83,28 @@ export function rotationFor(pics, slot, favs = []) {
   return seededShuffle(bag, seed);
 }
 
+/**
+ * Следующий шаг ротации: номер картинки и она сама.
+ * `currentSrc` — что сейчас на экране: если по ротации выпадает та же картинка (например, она
+ * в избранном и лежит в «мешке» несколько раз подряд), листаем дальше — иначе тап по облачку
+ * выглядит мёртвым, а авто-смена не видна.
+ */
+export function nextTurn(pics, slot, turn, favs, currentSrc) {
+  const list = rotationFor(pics, slot, favs);
+  if (!list.length) return { turn, pick: null };
+  const at = (t) => list[((Math.trunc(t) % list.length) + list.length) % list.length];
+  let next = Math.trunc(turn) + 1;
+  if (list.length > 1 && currentSrc) {
+    for (let step = 0; step < list.length; step += 1) {
+      if (at(next + step)?.src !== currentSrc) {
+        next += step;
+        break;
+      }
+    }
+  }
+  return { turn: next, pick: at(next) };
+}
+
 /** @param turn — номер «смены»: растёт со временем (и когда котик сам листает картинки) */
 export function pickHero(pics, slot, turn, favs) {
   const list = rotationFor(pics, slot, favs);

@@ -14,7 +14,7 @@ import { ApiError, readVault } from './core/github.js';
 import { WrongPasswordError, deriveAppKeys, loadVerifyKeys } from './core/keys.js';
 import { CooldownError, USERS } from './core/ledger.js';
 import { FAV_LIMIT, LINE_LIMIT, MIN_PICS_TO_DROP, PIC_LIMIT } from './core/profile.js';
-import { candidatesFor, pickHero, slotOf } from './heroes.js';
+import { candidatesFor, nextTurn, pickHero, slotOf } from './heroes.js';
 import {
   BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooFewPicsError, TooManyDroppedError, TooManyFavsError,
   TooManyLinesError, TooManyPicsError,
@@ -65,6 +65,9 @@ const builtinHeroes = profile.heroes.map((pic) => ({ ...pic, src: asset(pic.src)
 // который тикает раз в 20 секунд, так что попытки выходят примерно на 20-й и 60-й секунде.
 const PIC_TRIES = 3;
 const PIC_RETRY_MS = 15_000;
+// Сколько держать реплику, сказанную «нарочно» (тап по облачку, подарок, фраза из листа):
+// дольше фонового таймера (11 с), чтобы он не перебивал её через пару секунд.
+const LINE_HOLD_MS = 9_000;
 
 sound.wave = profile.wave;
 ambient($('#ambient'), me === 'murk'
@@ -153,7 +156,10 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     faceKeys: { murk: null, rere: null }, // какая аватарка сейчас показана у каждого
     faceFails: new Map(), // отпечаток аватарки → { count, retryAt }: сколько раз не скачалась и когда пробовать снова
     partnerState: null,  // 'online' | 'offline' | 'unknown' — чтобы заметить, как напарник пришёл
-    heroTurn: 0,         // сколько раз котик сам пролистал картинку
+    heroTurn: Math.floor(Date.now() / CONFIG.heroMs), // какая по счёту картинка из ротации показана
+    heroAt: Date.now(),  // когда картинку сменили в последний раз: отсюда считаем CONFIG.heroMs
+    heroSrc: '',         // какая картинка сейчас на экране — чтобы не «сменить» её на ту же самую
+    heroSlot: null,      // время суток показанной картинки: сменился час — картинка тоже сменилась
     heroPinned: null,    // картинка, выбранная в галерее «показать сейчас»
     heroPics: builtinHeroes,
     heroFavs: [],            // избранное котика: такие картинки крутятся в окошке чаще
@@ -182,8 +188,8 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         settings.open();
       },
       nextHero: () => {
-        state.heroTurn += 1;
         state.heroPinned = null; // листаем дальше — выбор из галереи отцеплен
+        advanceHero(state);
         updateHero(state);
         syncGallery(state);
         sound.play('tap');
@@ -198,9 +204,9 @@ async function enter({ vk, signKey, userKey }, { greet }) {
       // тап по облачку с репликой — герой говорит что-нибудь другое
       nextLine: () => {
         sound.play('tap');
-        // явный тап важнее «удержания»: показываем новую реплику сразу
-        state.lineHoldUntil = 0;
-        say(state, voice.chat(slotOf()) || T.lineAllMuted);
+        // явный тап важнее «удержания»: новую реплику показываем сразу и держим её, иначе
+        // фоновый таймер (раз в 11 с) перебивал её почти мгновенно — выглядело как две смены подряд
+        say(state, voice.chat(slotOf()) || T.lineAllMuted, LINE_HOLD_MS);
         const at = centre(view.el.bubble);
         burst(fxEl, at.x, at.y, { count: 8, colors: profile.sparkle, power: 0.35 });
       },
@@ -256,6 +262,10 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     if (!document.hidden && Date.now() > state.lineHoldUntil) say(state, voice.chat(slotOf()));
   });
   every(20_000, () => {
+    // Отсчёт идёт от последней смены — в том числе ручной. Раньше номер «смены» брался из
+    // настенных часов, поэтому после своего тапа картинка могла смениться снова через пару
+    // секунд (на границе десятиминутки) — выглядело как две смены подряд.
+    if (Date.now() - state.heroAt >= CONFIG.heroMs) advanceHero(state);
     updateHero(state);
     applyFaces(state);    // вдруг аватарка в прошлый раз не скачалась
     applyPresence(state); // отметка напарника могла «протухнуть»
@@ -302,14 +312,34 @@ function say(state, text, holdMs = 0) {
 
 // ---------- картинка в окошке с репликами ----------
 
+/**
+ * Листает картинку в окошке дальше и сбрасывает отсчёт авто-смены.
+ * Если по ротации выпала та же картинка, что уже на экране (например, она в избранном и лежит
+ * в «мешке» несколько раз), листаем дальше — иначе тап выглядит мёртвым, а смена не видна.
+ */
+function advanceHero(state) {
+  // если котик спрятал все картинки, листаем встроенные — тап не должен выглядеть мёртвым
+  const pics = state.heroPics.length ? state.heroPics : builtinHeroes;
+  state.heroTurn = nextTurn(pics, slotOf(), state.heroTurn, state.heroFavs, state.heroSrc).turn;
+  state.heroAt = Date.now();
+}
+
 /** Зависит от времени суток и сменяется раз в CONFIG.heroMs (или когда котик нажал на неё). */
 function updateHero(state) {
   const slot = slotOf();
+  // сменился час — картинка всё равно станет другой, поэтому отсчёт десятиминутки начинаем заново
+  if (state.heroSlot && state.heroSlot !== slot) state.heroAt = Date.now();
+  state.heroSlot = slot;
   // картинка, выбранная в галерее, держится в окошке, пока котик сам не пролистает дальше
   const pick = (state.heroPinned && state.heroPics.find((p) => p.id === state.heroPinned))
-    || pickHero(state.heroPics, slot, Math.floor(Date.now() / CONFIG.heroMs) + state.heroTurn, state.heroFavs);
+    || pickHero(state.heroPics, slot, state.heroTurn, state.heroFavs)
+    // спрятаны все картинки до единой: крутим встроенные, чтобы окошко не застывало и не пустовало
+    || pickHero(builtinHeroes, slot, state.heroTurn, []);
   if (!pick) return;
   if (pick.src) {
+    // настоящая смена картинки — отсчёт до следующей идёт от этого момента
+    if (pick.src !== state.heroSrc) state.heroAt = Date.now();
+    state.heroSrc = pick.src;
     state.heroShown = true;
     state.view.setHero(pick);
     return;
@@ -333,6 +363,10 @@ function updateHero(state) {
   if (!state.heroShown) {
     const ready = candidatesFor(builtinHeroes, slot)[0];
     state.heroShown = true;
+    if (ready?.src) {
+      state.heroSrc = ready.src;
+      state.heroAt = Date.now();
+    }
     state.view.setHero(ready);
   }
 }
@@ -518,7 +552,7 @@ function celebrateRank(state, rank) {
   state.rankLevel = rank.level;
   if (before === null || rank.level <= before) return; // первый рендер или ступенька та же
   const line = voice.say('rankUp');
-  say(state, line, 9000);
+  say(state, line, LINE_HOLD_MS);
   sound.play('hello');
   notify({ kind: 'plus', icon: rank.emoji, title: T.rankNews(rank.title), text: line || undefined, ms: 8000 });
   appNotify('ready', line || T.rankNews(rank.title), T.rankNews(rank.title));
@@ -642,7 +676,7 @@ function applyPresence(state) {
   const awayFor = info.state === 'online' || !info.at ? 0 : now() - info.at;
   if (!state.missSaid && awayFor > MISS_MS) {
     state.missSaid = true;
-    say(state, voice.say('miss'), 9000);
+    say(state, voice.say('miss'), LINE_HOLD_MS);
   }
   pushAppState(state);
 }
@@ -1049,7 +1083,7 @@ function linesHandlers(state) {
     say: (item) => {
       state.lines?.close();
       sound.play('tap');
-      say(state, item.text, 9000);
+      say(state, item.text, LINE_HOLD_MS);
       return true;
     },
   };
@@ -1078,7 +1112,7 @@ function announceLines(state) {
   state.fresh.lines += fresh.length;
   state.view?.setFresh(state.fresh);
   const line = voice.say('gotLine');
-  say(state, line, 9000);
+  say(state, line, LINE_HOLD_MS);
   // в цитате подставляем имена: фраза хранится с {partner} и {me}
   notify({
     kind: 'plus', icon: '💬', ms: 9000,
@@ -1143,7 +1177,7 @@ function announceNews(state) {
       ms: 8000,
     });
   }
-  say(state, voice.say(good ? 'gotPlus' : 'gotMinus'), 9000);
+  say(state, voice.say(good ? 'gotPlus' : 'gotMinus'), LINE_HOLD_MS);
   sound.play(good ? 'plus' : 'minus');
   buzz(good ? [30, 40, 30] : 80);
   if (good) burst(fxEl, target.x, target.y, { colors: profile.sparkle, count: 30 });
@@ -1213,7 +1247,7 @@ async function celebrate(state, view, kind, button) {
   const stickerEl = $('.sticker-btn__img', button);
   buzz(plus ? [20, 30, 20, 30, 60] : [70, 40, 70]);
   sound.play(plus ? 'plus' : 'minus');
-  say(state, voice.say(plus ? 'gavePlus' : 'gaveMinus'), 9000);
+  say(state, voice.say(plus ? 'gavePlus' : 'gaveMinus'), LINE_HOLD_MS);
 
   // наклейка летит к аватарке напарника…
   const landed = await fly(fxEl, asset(STICKERS[kind]), stickerEl, view.el.partnerAvatar);
