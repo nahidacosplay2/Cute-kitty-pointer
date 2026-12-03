@@ -115,7 +115,13 @@ public class MainActivity extends Activity {
             KittyWidget.build(this).apply(this, host);
             android.util.Log.i("KittySelfTest", "WIDGET-INFLATE-OK child=" + host.getChildCount());
         } catch (Throwable t) {
-            android.util.Log.e("KittySelfTest", "WIDGET-INFLATE-FAIL", t);
+            // одной строкой: класс и сообщение всей цепочки причин + верхние кадры —
+            // так аннотация CI сразу показывает, что именно отвалилось
+            StringBuilder sb = new StringBuilder("WIDGET-INFLATE-FAIL ");
+            for (Throwable x = t; x != null; x = x.getCause()) sb.append('[').append(x).append("] ");
+            StackTraceElement[] st = t.getStackTrace();
+            for (int i = 0; i < st.length && i < 6; i++) sb.append(" | ").append(st[i]);
+            android.util.Log.e("KittySelfTest", sb.toString());
         }
     }
 
