@@ -773,35 +773,53 @@ test('избранное и удаление встроенных картино
   await a.refresh();
 
   // избранное ставится и снимается, а сверх лимита не влезает
+  const filler = (n) => Array.from({ length: n }, (_, i) => `ownpic${String(i).padStart(4, '0')}`);
   await a.people.setFav('arisu-day', true);
   assert.ok(a.people.isFav('arisu-day'));
-  const others = PROFILES.murk.heroes.map((h) => h.id).filter((id) => id !== 'arisu-day');
-  for (const id of [...others, 'ownpic0001', 'ownpic0002']) await a.people.setFav(id, true);
+  for (const id of filler(FAV_LIMIT - 1)) await a.people.setFav(id, true);
   assert.equal(a.people.profile('murk').fav.length, FAV_LIMIT, 'избранное ограничено');
-  await assert.rejects(() => a.people.setFav('ownpic0003', true), TooManyFavsError);
+  await assert.rejects(() => a.people.setFav('ownpic9999', true), TooManyFavsError);
   await a.people.setFav('arisu-day', false);
-  assert.ok(!a.people.isFav('arisu-day'));
+  assert.ok(!a.people.isFav('arisu-day'), 'снимается так же легко');
 
-  // встроенные удаляются, пока в окошке остаётся минимум MIN_PICS_TO_DROP картинок
-  assert.ok(a.people.canDropBuiltin());
   const ids = PROFILES.murk.heroes.map((h) => h.id);
+  const own = async (n) => {
+    for (let i = 0; i < n; i += 1) await a.people.addPic(picture(randomBytes(400 + i)), { w: 100, h: 100 });
+  };
+  const available = () => a.people.profile('murk').pics.length
+    + a.people.giftsForMe().length
+    + ids.filter((id) => !a.people.profile('murk').dropped.includes(id)).length;
+
+  // пока в окошке только встроенные, удалять их нельзя: окошко опустеет
+  if (ids.length <= MIN_PICS_TO_DROP) {
+    assert.equal(a.people.canDropBuiltin(), false, 'встроенных ровно минимум — удалять нечего');
+    await assert.rejects(() => a.people.dropBuiltin(ids[0]), TooFewPicsError);
+  }
+
+  // добавили своих — встроенные удаляются, пока в окошке остаётся минимум пять картинок
+  await own(4);
+  const room = available() - MIN_PICS_TO_DROP;
+  assert.ok(room > 0, 'со своими картинками место для удаления появилось');
+  assert.ok(a.people.canDropBuiltin());
   let droppedNow = 0;
   for (const id of ids) {
     if (!a.people.canDropBuiltin()) break;
     await a.people.dropBuiltin(id);
     droppedNow += 1;
   }
-  assert.equal(droppedNow, ids.length - MIN_PICS_TO_DROP, 'удалить можно ровно до пяти оставшихся');
+  assert.equal(droppedNow, room, 'удалить можно ровно до пяти оставшихся');
   assert.equal(a.people.droppedCount(), droppedNow);
+  assert.equal(available(), MIN_PICS_TO_DROP, 'в окошке остался минимум');
   await assert.rejects(() => a.people.dropBuiltin(ids[ids.length - 1]), TooFewPicsError);
 
   // удалённая картинка исчезает из избранного и из «спрятанных»
   await a.people.restoreDropped();
-  await a.people.setFav('arisu-hero', true);
-  await a.people.setMuted('arisu-hero', true);
-  await a.people.dropBuiltin('arisu-hero');
-  assert.ok(!a.people.isFav('arisu-hero'));
-  assert.ok(!a.people.isMuted('arisu-hero'));
+  const victim = ids[0];
+  await a.people.setFav(victim, true);
+  await a.people.setMuted(victim, true);
+  await a.people.dropBuiltin(victim);
+  assert.ok(!a.people.isFav(victim), 'удалённая картинка не остаётся в избранном');
+  assert.ok(!a.people.isMuted(victim), 'и в «спрятанных» тоже');
   assert.equal(a.people.droppedCount(), 1);
 
   // и всё можно вернуть разом
@@ -809,19 +827,26 @@ test('избранное и удаление встроенных картино
   assert.equal(a.people.droppedCount(), 0);
   assert.ok(a.people.canDropBuiltin());
 
-  // спрятанные глазком картинки в окошке не показываются — значит, и в остатке их не считаем:
-  // прячем столько, чтобы в окошке осталось ровно пять
-  const rest = ids.filter((id) => id !== 'arisu-hero');
-  for (const id of rest.slice(0, rest.length - MIN_PICS_TO_DROP + 1)) await a.people.setMuted(id, true);
+  // спрятанные глазком в окошке не показываются — значит, и в остатке их не считаем
+  for (const id of ids) await a.people.setMuted(id, true);
   assert.equal(a.people.canDropBuiltin(), false, 'после «убрать из разговора» удалять встроенные нельзя');
-  await assert.rejects(() => a.people.dropBuiltin('arisu-hero'), TooFewPicsError);
-  for (const id of rest) await a.people.setMuted(id, false);
+  await assert.rejects(() => a.people.dropBuiltin(victim), TooFewPicsError);
+  for (const id of ids) await a.people.setMuted(id, false);
   assert.ok(a.people.canDropBuiltin(), 'вернули из «спрятанных» — снова можно');
 
-  // выключенная галочка «показывать и встроенные» при пустой галерее своих ничего не меняет:
-  // встроенные всё равно в окошке, поэтому и считаем их
+  // галочка «показывать и встроенные» выключена, а своя картинка одна:
+  // в окошке только она, поэтому встроенные в остатке не участвуют
+  for (const pic of a.people.profile('murk').pics.slice(1)) await a.people.removePic(pic.id);
   await a.people.setBuiltins(false);
-  assert.ok(a.people.canDropBuiltin(), 'своих нет — встроенные остаются в окошке');
+  assert.equal(a.people.canDropBuiltin(), false, 'встроенные выключены — в окошке только свои');
+  await a.people.setBuiltins(true);
+  assert.ok(a.people.canDropBuiltin(), 'включили обратно — снова считаются');
+
+  // своих не осталось: встроенные держат окошко даже с выключенной галочкой
+  for (const pic of [...a.people.profile('murk').pics]) await a.people.removePic(pic.id);
+  const withBuiltins = a.people.canDropBuiltin();
+  await a.people.setBuiltins(false);
+  assert.equal(a.people.canDropBuiltin(), withBuiltins, 'своих нет — окошко не должно пустовать');
   await a.people.setBuiltins(true);
 
   // в подписанном профиле поля доезжают и вычищаются
