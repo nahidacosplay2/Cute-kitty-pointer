@@ -543,3 +543,48 @@ test('классы листов-диалогов не перебивают «з�
   // и страховка в стилях на месте
   assert.ok(/dialog:not\(\[open\]\)\s*\{\s*display:\s*none/.test(css), 'правило «закрытый диалог невидим»');
 });
+
+test('галерея: отклик мгновенный, сетка не мигает, «взвод» корзинки не сбрасывается', () => {
+  const js = readFileSync(new URL('../docs/js/ui/gallery.js', import.meta.url), 'utf8');
+  const cssDir = new URL('../docs/css/', import.meta.url).pathname;
+  let css = '';
+  for (const file of readdirSync(cssDir)) if (file.endsWith('.css')) css += readFileSync(join(cssDir, file), 'utf8');
+
+  // 1) карточки переиспользуются: пересоздание сетки на каждый клик — это мигание картинок и прыжок прокрутки
+  assert.ok(js.includes('const cards = new Map('), 'карточки должны жить в Map и обновляться на месте');
+  assert.ok(!/clear\(grid\)/.test(js), 'clear(grid) возвращает перерисовку всей сетки');
+  assert.ok(js.includes('function syncCard('), 'состояние кнопок обновляется на месте');
+
+  // 2) клик показывает изменение сразу, а отказ хранилища откатывает его обратно
+  assert.ok(js.includes('optimistic'), 'показываем изменение до ответа хранилища');
+  assert.ok(/async function flip\(/.test(js), 'сердечко и глазик переключаются оптимистично');
+  assert.ok(js.includes('busy.add(') && js.includes('b.disabled = isBusy'), 'повторный тап во время сохранения не уходит вторым запросом');
+
+  // 3) «точно удалить?» живёт в листе, а не в кнопке: иначе поллинг или подарок напарника сбрасывают взвод
+  assert.ok(/let armed = null/.test(js), 'состояние взвода принадлежит листу');
+  assert.ok(js.includes('T.galConfirmRemove'), 'второй клик объясняется подписью, а не только цветом');
+  assert.ok(js.includes('pending.add('), 'картинка уезжает с экрана сразу, при отказе возвращается');
+
+  // 4) иконка-сердечко залитая (fill), поэтому выключенное состояние рисуется обводкой —
+  //    без stroke кнопка выглядит пустой и непонятно, нажата она или нет
+  assert.ok(/\.gal__fav svg \{[^}]*fill: none[^}]*stroke: currentColor/.test(css), 'неактивное сердечко должно быть видно контуром');
+  assert.ok(/\.gal__fav\.is-on svg \{[^}]*fill: currentColor/.test(css), 'активное сердечко — залитое');
+
+  // 5) целики под палец: три кнопки в ряд должны влезать в самую узкую колонку сетки
+  const size = Number(/\.gal__tools \.icon-btn \{[^}]*width: (\d+)px/.exec(css)?.[1]);
+  const gap = Number(/\.gal__tools \{[^}]*gap: (\d+)px/.exec(css)?.[1]);
+  const col = Number(/\.gal \{[^}]*minmax\((\d+)px/.exec(css)?.[1]);
+  assert.ok(size >= 40, `кнопки в галерее слишком маленькие для пальца: ${size}px`);
+  assert.ok(col >= size * 3 + gap * 2, `колонка ${col}px уже ряда из трёх кнопок (${size * 3 + gap * 2}px)`);
+
+  // то же в листе «Реплики»: взвод корзинки принадлежит листу, отклик мгновенный, счётчики в подписи
+  const lines = readFileSync(new URL('../docs/js/ui/lines.js', import.meta.url), 'utf8');
+  assert.ok(/let armed = null/.test(lines), 'взвод корзинки в репликах тоже должен жить в листе');
+  assert.ok(lines.includes('T.linesConfirmRemove'), 'второй клик в репликах объясняется подписью');
+  assert.ok(/async function flip\(/.test(lines) && lines.includes('optimistic'), 'глазик в репликах срабатывает сразу');
+  assert.ok(lines.includes('pending.add('), 'строка уезжает сразу, при отказе возвращается');
+  assert.ok(/model\.mine, model\.sent/.test(lines), 'счётчики реплик входят в подпись перерисовки');
+  assert.ok(/\.line__ev\.is-armed/.test(css), 'подтверждение «Точно?» видно и на узком экране');
+  const lineBtn = Number(/\.line__tools \.icon-btn \{[^}]*width: (\d+)px/.exec(css)?.[1]);
+  assert.ok(lineBtn >= 40, `кнопки в репликах слишком маленькие для пальца: ${lineBtn}px`);
+});
