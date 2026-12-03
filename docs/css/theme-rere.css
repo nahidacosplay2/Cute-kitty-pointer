@@ -103,7 +103,7 @@
 /* ---------- герой: Ибуки на солнышке и облачко с репликой ---------- */
 .theme-rere .hero { display: grid; justify-items: center; }
 .theme-rere .hero__art {
-  width: min(66%, 270px);
+  width: min(80%, 330px);   /* персонаж покрупнее: был 66% / 270px */
   aspect-ratio: 900 / 1044;
   margin-top: 2px;
 }
@@ -136,7 +136,7 @@
 }
 /* обычная картинка (не вырезанная по контуру) — «фотокарточка-наклейка» */
 .theme-rere .hero--photo .hero__art {
-  width: min(74%, 300px);
+  width: min(86%, 350px);   /* фотокарточка тоже покрупнее: было 74% / 300px */
   aspect-ratio: 1 / 1;
   margin: 10px 0 42px;
   border: 3px solid var(--line-ink);
@@ -194,7 +194,7 @@
 .theme-rere .foot .heart { color: var(--pri-2); }
 
 @media (min-width: 960px) {
-  .theme-rere .hero__art { width: min(86%, 430px); margin-top: 14px; }
-  .theme-rere .hero--photo .hero__art { width: min(78%, 400px); margin: 26px 0 56px; }
+  .theme-rere .hero__art { width: min(94%, 480px); margin-top: 14px; }
+  .theme-rere .hero--photo .hero__art { width: min(88%, 450px); margin: 26px 0 56px; }
   .theme-rere .hero__bubble { margin-top: -38px; padding: 20px 26px 24px; }
 }

@@ -132,7 +132,7 @@
 /* ---------- герой: «экран» с артом и диалоговое окно ---------- */
 .theme-murk .hero__art {
   --focus-y: .4; /* низ кадра прикрыт окном с репликой, поэтому лицо держим повыше */
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 6 / 5;   /* экран повыше, чем был 4/3 — арт крупнее */
   border-radius: 24px;
   overflow: hidden;
   border: 2px solid rgba(126, 200, 255, .45);
@@ -254,9 +254,9 @@
 
 /* планшет и телефон на боку: арт пониже, чтобы наклейки были видны без прокрутки */
 @media (min-width: 600px) and (max-width: 959.98px) {
-  .theme-murk .hero__art { aspect-ratio: 16 / 9; width: 100%; max-height: max(42vh, 190px); }
+  .theme-murk .hero__art { aspect-ratio: 16 / 10; width: 100%; max-height: max(48vh, 220px); }
 }
 @media (min-width: 960px) {
-  .theme-murk .hero__art { aspect-ratio: 4 / 5; max-height: calc(100vh - 250px); width: 100%; }
+  .theme-murk .hero__art { aspect-ratio: 4 / 5; max-height: calc(100vh - 210px); width: 100%; }
   .theme-murk .hero__bubble { margin: -44px 22px 0; padding: 22px 24px 22px; }
 }

@@ -588,3 +588,26 @@ test('галерея: отклик мгновенный, сетка не миг�
   const lineBtn = Number(/\.line__tools \.icon-btn \{[^}]*width: (\d+)px/.exec(css)?.[1]);
   assert.ok(lineBtn >= 40, `кнопки в репликах слишком маленькие для пальца: ${lineBtn}px`);
 });
+
+test('окошко с репликой: смена картинки — от последней смены, а не от настенных часов', () => {
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+  const views = readFileSync(new URL('../docs/js/ui/views.js', import.meta.url), 'utf8');
+
+  // авто-смена считается от прошлого изменения (в том числе ручного): иначе после своего тапа
+  // картинка менялась снова на границе десятиминутки — две смены подряд
+  assert.ok(/Date\.now\(\) - state\.heroAt >= CONFIG\.heroMs/.test(app), 'отсчёт авто-смены — от последней смены');
+  assert.ok(!/pickHero\([^)]*Math\.floor\(Date\.now\(\) \/ CONFIG\.heroMs\)/.test(app), 'номер смены больше не берётся из настенных часов');
+  assert.ok(/function advanceHero\(/.test(app), 'ручной тап листает картинку отдельной функцией');
+  assert.ok(/state\.heroAt = Date\.now\(\)/.test(app), 'смена сбрасывает отсчёт');
+  assert.ok(/pick\.src !== state\.heroSrc/.test(app), 'та же картинка не показывается дважды подряд');
+
+  // реплика, сказанная нарочно, держится дольше фонового таймера (11 с)
+  assert.ok(/const LINE_HOLD_MS = 9_000/.test(app), 'удержание реплики объявлено');
+  assert.ok(/say\(state, voice\.chat\(slotOf\(\)\) \|\| T\.lineAllMuted, LINE_HOLD_MS\)/.test(app), 'тап по облачку держит реплику');
+
+  // кнопка со значком «обновить» из облачка убрана (читалась как индикатор загрузки),
+  // но с клавиатуры и со скринридера реплику по-прежнему можно сменить
+  assert.ok(!views.includes('hero__again'), 'видимой кнопки-«загрузки» в облачке нет');
+  assert.ok(/class: 'sr-only'[^)]*T\.nextLine/.test(views), 'невидимая кнопка для клавиатуры осталась');
+  assert.ok(!views.includes('ICONS.refresh'), 'значок «обновить» в облачке больше не используется');
+});

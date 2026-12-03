@@ -242,6 +242,8 @@ function typeLine(el, text, state) {
   const chars = Array.from(text);
   if (reducedMotion()) {
     el.textContent = text;
+    // текст показан целиком — метка не нужна, иначе осталась бы от прошлой реплики
+    el.removeAttribute('aria-label');
     return;
   }
   const caret = h('span', { class: 'caret', 'aria-hidden': 'true' });
@@ -357,15 +359,13 @@ export function mainView({ me, speaker, typewriter, on }) {
     on.nextHero();
   });
   // Облачко с репликой — тоже кнопка: нажал (или тапнул) — герой скажет что-нибудь другое.
-  // Кнопка-подсказка в уголке нужна, чтобы об этом можно было догадаться, и чтобы фразу
-  // было как «попросить» с клавиатуры и со скринридера (сам текст реплики при этом остаётся читаемым).
-  const again = h('button', {
-    class: 'hero__again', type: 'button', title: T.nextLine, 'aria-label': T.nextLine,
-  }, svg(ICONS.refresh));
+  // Значок «обновить» в уголке убрали: он читался как индикатор загрузки и мешал. Подсказкой
+  // осталась всплывающая, а для клавиатуры и скринридера — невидимая кнопка с тем же действием.
+  // Своего обработчика у неё нет: Enter/Space дают клик, он всплывает до облачка — иначе
+  // реплика менялась бы дважды.
+  const againKey = h('button', { class: 'sr-only', type: 'button', 'aria-label': T.nextLine }, T.nextLine);
   const bubble = h('div', { class: 'hero__bubble', 'data-speaker': speaker, title: T.nextLine },
-    h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line, again);
-  // С клавиатуры реплику меняет кнопка-подсказка (Enter/Space дают клик, он всплывает до облачка),
-  // поэтому отдельный keydown здесь не нужен — иначе реплика менялась бы дважды.
+    h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line, againKey);
   bubble.addEventListener('click', () => on.nextLine?.());
   const hero = h('section', { class: 'hero', 'aria-label': speaker }, art, bubble);
 

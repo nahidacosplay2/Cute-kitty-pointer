@@ -18,7 +18,7 @@ import { connectStorage } from '../docs/js/core/storage-setup.js';
 import { LocalStore } from '../docs/js/core/store-local.js';
 import { ALBUM_TITLE } from '../docs/js/core/vault-format.js';
 import { PROFILES } from '../docs/js/config.js';
-import { FAV_WEIGHT, candidatesFor, fitsSlot, pickHero, rotationFor, slotOf, withoutMuted } from '../docs/js/heroes.js';
+import { FAV_WEIGHT, candidatesFor, fitsSlot, nextTurn, pickHero, rotationFor, slotOf, withoutMuted } from '../docs/js/heroes.js';
 import {
   BadLineError, MAX_PIC_BYTES, People, PicTooBigError, TooFewPicsError, TooManyFavsError, TooManyLinesError, TooManyPicsError,
 } from '../docs/js/people.js';
@@ -132,6 +132,33 @@ test('картинка для диалога: подходит времени с
   assert.ok([ 'n1', 'n2' ].includes(pickHero(onlyNight, 'morning', -1).src));
   assert.ok(day.map((p) => p.src).includes(pickHero(pics, 'day', 2.9).src));
   assert.equal(pickHero([], 'day', 0), null);
+
+  // листание дальше: следующая картинка не повторяет нынешнюю, даже если она в избранном
+  // (избранная лежит в «мешке» несколько раз — без пропуска тап выглядел бы мёртвым)
+  const walk = (list, favs, times) => {
+    let turn = 0;
+    let src = rotationFor(list, 'day', favs)[0]?.src;
+    const seen = [];
+    for (let i = 0; i < times; i += 1) {
+      const step = nextTurn(list, 'day', turn, favs, src);
+      turn = step.turn;
+      src = step.pick?.src;
+      seen.push(src);
+    }
+    return seen;
+  };
+  const plain = walk(pics, [], 12);
+  assert.ok(plain.every((src, i) => i === 0 || src !== plain[i - 1]), 'подряд одна и та же картинка не идёт');
+  assert.equal(new Set(plain).size, day.length, 'за круг показываются все подходящие картинки');
+  const favWalk = walk(pics, ['any'], 12);
+  assert.ok(favWalk.every((src, i) => i === 0 || src !== favWalk[i - 1]), 'с избранным повторов подряд тоже нет');
+  assert.ok(favWalk.filter((src) => src === 'any').length >= 2, 'избранная попадается чаще');
+
+  // одна картинка — листать некуда, но и ошибки нет; пустой список — тоже
+  const single = [{ id: 's1', src: 's1', when: 'day' }];
+  assert.equal(nextTurn(single, 'day', 3, [], 's1').pick.src, 's1');
+  assert.equal(nextTurn(single, 'day', 3, [], 's1').turn, 4);
+  assert.deepEqual(nextTurn([], 'day', 7, [], 's1'), { turn: 7, pick: null });
 });
 
 test('наведение: главное место остаётся в кадре, а картинка закрывает рамку целиком', () => {
