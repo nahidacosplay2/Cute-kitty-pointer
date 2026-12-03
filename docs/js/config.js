@@ -74,6 +74,9 @@ export const PROFILES = {
     ],
     // цвета салюта и фоновых искорок
     sparkle: ['#ffffff', '#9df4ff', '#63e6ff', '#7aa8ff', '#c9e5fb'],
+    // чем окошко «отвечает» на тап: у Арис всё пиксельное — звёздочки и точки
+    fxShapes: ['star4', 'dot'],
+    fxColors: ['#ffffff', '#9df4ff', '#63e6ff', '#c9e5fb'],
     wave: 'square',       // звуки как в 8-битной игре
     rankStyle: 'level',   // звание с уровнем: «LV.3»
     minus: '-',           // в пиксельном шрифте нет знака «−», только дефис
@@ -92,6 +95,9 @@ export const PROFILES = {
       { id: 'ibuki-beach', src: 'assets/img/ibuki-beach.webp', width: 706, height: 600, focus: [50, 50], when: ['day'] },
     ],
     sparkle: ['#ffffff', '#ffd23a', '#ffb216', '#ff8a5c', '#ff6b6b'],
+    // а у Ибуки — сердечки и лапки: окошко отвечает на тап «по-милому»
+    fxShapes: ['heart', 'paw', 'star5'],
+    fxColors: ['#ff8fb1', '#ff5f8f', '#ffd23a', '#ffffff'],
     wave: 'triangle',
     rankStyle: 'emoji',
     minus: '−',

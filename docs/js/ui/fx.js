@@ -209,3 +209,17 @@ export const sound = {
 export function buzz(pattern) {
   try { navigator.vibrate?.(pattern); } catch { /* не на всех устройствах */ }
 }
+
+// ---------- звук просыпается от первого же касания ----------
+// Браузеры разрешают звук только после жеста. Раньше контекст «отпирался» лишь в форме входа
+// и в кнопках «подарить/забрать», поэтому при входе по запомненному паролю (обычное дело)
+// тап по облачку, смена картинки и «звёздочки готовы» молчали, пока не нажмёшь ±.
+const wakeSound = () => {
+  sound.unlock();
+  window.removeEventListener('pointerdown', wakeSound);
+  window.removeEventListener('keydown', wakeSound);
+};
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pointerdown', wakeSound, { passive: true });
+  window.addEventListener('keydown', wakeSound);
+}

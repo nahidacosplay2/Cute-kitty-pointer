@@ -611,3 +611,59 @@ test('окошко с репликой: смена картинки — от п�
   assert.ok(/class: 'sr-only'[^)]*T\.nextLine/.test(views), 'невидимая кнопка для клавиатуры осталась');
   assert.ok(!views.includes('ICONS.refresh'), 'значок «обновить» в облачке больше не используется');
 });
+
+test('окошко с репликой отвечает на тап в обеих темах, а не только у Ибуки', () => {
+  const views = readFileSync(new URL('../docs/js/ui/views.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+  const fx = readFileSync(new URL('../docs/js/ui/fx.js', import.meta.url), 'utf8');
+  const css = (file) => readFileSync(new URL(`../docs/css/${file}`, import.meta.url), 'utf8');
+  const base = css('base.css');
+  const shared = css('app.css');
+  const murk = css('theme-murk.css');
+  const rere = css('theme-rere.css');
+
+  // отклик есть у обоих котиков: облачко вздрагивает, герой отвечает, картинка «влетает»
+  assert.ok(/const react = \(kind/.test(views), 'у окошка есть отклик');
+  assert.ok(views.includes("replay(bubble, 'is-speaking')"), 'облачко вздрагивает на реплику');
+  for (const cls of ['is-speaking', 'is-happy', 'is-swap']) {
+    assert.ok(shared.includes(`.${cls}`) || murk.includes(`.${cls}`) || rere.includes(`.${cls}`), `.${cls} объявлен в стилях`);
+  }
+  assert.ok(/\.hero__bubble:active \{ transform: scale/.test(shared), 'облачко продавливается под пальцем');
+  assert.ok(murk.includes('.hero__art.is-happy') && murk.includes('steps('), 'у Арис отклик пиксельный, «ступеньками»');
+  assert.ok(rere.includes('jelly-speak') && rere.includes('ibuki-hop'), 'у Ибуки отклик мягкий: желе и прыжок');
+  assert.ok(/\.theme-rere \.hero--photo \.hero__art\.is-happy/.test(rere), 'наклон фотокарточки сохранён и в прыжке');
+
+  // фоновая реплика (раз в 11 с) не дёргает героя — иначе это назойливо
+  assert.ok(views.includes("say(text, strong = false)"), 'реплика знает, позвали её нарочно или нет');
+  assert.ok(/if \(kind === 'line'\) return;/.test(views), 'фоновая реплика трогает только облачко');
+  assert.ok(/state\.view\.say\(text, holdMs > 0\)/.test(app), 'приложение говорит, нарочная ли реплика');
+
+  // у Арис реплика печатается по букве: тап досказывает её, как в RPG, а не зовёт новую
+  assert.ok(/state\.finish = finish;/.test(views), 'печать можно досказать мгновенно');
+  assert.ok(views.includes('T.lineSkip'), 'подсказка облачка меняется на «досказать»');
+  assert.ok(/isSpeaking: \(\) => Boolean\(typing\.finish\)/.test(views), 'видно, что герой ещё говорит');
+  assert.ok(/state\.view\?\.isSpeaking\?\.\(\)/.test(app), 'фоновая реплика не перебивает недосказанную');
+  assert.ok(/const TYPE_MAX_MS = 1400/.test(views), 'длинная реплика не печатается вечность');
+
+  // звук просыпается от первого же касания, а не только от кнопок «подарить/забрать»
+  assert.ok(/const wakeSound = \(\)/.test(fx), 'есть общий будильник звука');
+  assert.ok(/addEventListener\('pointerdown', wakeSound/.test(fx), 'звук отпирается первым касанием');
+
+  // картинка не загрузилась — окошко не должно остаться пустым
+  assert.ok(/addEventListener\('error', \(\) => on\.heroError\?\.\(pic\)/.test(views), 'ошибка картинки замечена');
+  assert.ok(/function onHeroError\(/.test(app) && /badPics\(state\)/.test(app), 'вместо неё показываем другую');
+  assert.ok(/const BAD_PIC_MS = 60_000/.test(app), 'минуту спустя неудачу забываем');
+
+  // картинку можно листать свайпом, и клик после свайпа не листает второй раз
+  assert.ok(/art\.addEventListener\('pointerup'/.test(views) && views.includes('swiped = true'), 'свайп листает картинку');
+  assert.ok(/if \(swiped\) \{/.test(views), 'клик после свайпа подавлен');
+  assert.ok(shared.includes('touch-action: pan-y'), 'вертикальная прокрутка странички осталась');
+  assert.ok(/e\.key !== 'ArrowRight'/.test(views), 'с клавиатуры листают и стрелки');
+
+  // милые фигурки: у Ибуки сердечки и лапки, у Арис пиксельные звёздочки
+  assert.ok(base.includes('.fx-piece--heart') && base.includes('.spark--heart'), 'сердечко объявлено');
+  assert.ok(base.includes('.fx-piece--paw') && base.includes('--paw-mask'), 'лапка объявлена');
+  assert.ok(/fxShapes: \['heart', 'paw', 'star5'\]/.test(app + readFileSync(new URL('../docs/js/config.js', import.meta.url), 'utf8')), 'у Ибуки летят сердечки и лапки');
+  assert.ok(/cheer\(state/.test(app), 'подарок, приход напарника и новое звание радуют окошко');
+  assert.ok((app.match(/cheer\(state/g) || []).length >= 4, 'радость на все главные события');
+});

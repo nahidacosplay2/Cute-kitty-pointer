@@ -1080,6 +1080,7 @@ export const T = {
   linesAdded: 'Реплика добавлена!',
   linesRemove: 'Удалить реплику',
   nextLine: 'Другая реплика',
+  lineSkip: 'Досказать',   // тап по облачку во время печати: показать реплику целиком, как в RPG
   lineAllMuted: 'Все реплики спрятаны — загляни в «Реплики» 🐾',
   linesRemoved: 'Реплика удалена',
   linesSentOk: (partner) => `Фраза улетела к ${partner}!`,

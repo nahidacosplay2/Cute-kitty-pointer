@@ -178,6 +178,52 @@
   transform: rotate(45deg);
 }
 
+/* ---------- окошко отвечает: «желе», прыжок и хвостик ---------- */
+.theme-rere .hero__bubble.is-speaking { animation: jelly-speak .55s var(--spring); }
+@keyframes jelly-speak {
+  0% { transform: scale(1) rotate(0deg); }
+  26% { transform: scale(1.035, .955) rotate(-.6deg); }
+  52% { transform: scale(.975, 1.035) rotate(.5deg); }
+  76% { transform: scale(1.012, .99) rotate(-.2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+/* хвостик облачка вздрагивает вместе с ним */
+.theme-rere .hero__bubble.is-speaking::before { animation: tail-wiggle .55s var(--ease-out); }
+@keyframes tail-wiggle {
+  0%, 100% { transform: rotate(45deg); }
+  35% { transform: rotate(45deg) translateY(-3px) scale(1.14); }
+  70% { transform: rotate(45deg) translateY(1px) scale(.94); }
+}
+/* Ибуки подпрыгивает от радости */
+.theme-rere .hero__art.is-happy { animation: ibuki-hop .62s var(--ease-out); }
+@keyframes ibuki-hop {
+  0% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-4%) scale(1.02, .985); }
+  56% { transform: translateY(0) scale(.985, 1.02); }
+  78% { transform: translateY(-1.2%) scale(1.005); }
+  100% { transform: translateY(0) scale(1); }
+}
+/* фотокарточка-наклейка качается — наклон карточки важно сохранить, иначе она «прыгнет» обратно */
+.theme-rere .hero--photo .hero__art.is-happy { animation: sticker-hop .62s var(--ease-out); }
+@keyframes sticker-hop {
+  0%, 100% { transform: rotate(-2.5deg); }
+  30% { transform: rotate(-4.6deg) translateY(-3.5%) scale(1.02); }
+  60% { transform: rotate(-1.4deg) translateY(0) scale(.99); }
+}
+/* новая картинка «влетает» — смену видно даже без звука */
+.theme-rere .hero__art.is-swap { animation: ibuki-in .6s var(--spring); }
+@keyframes ibuki-in {
+  0% { transform: scale(.9) rotate(-2deg); opacity: .7; }
+  62% { transform: scale(1.02) rotate(.6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+.theme-rere .hero--photo .hero__art.is-swap { animation: sticker-in .6s var(--spring); }
+@keyframes sticker-in {
+  0% { transform: rotate(5deg) scale(.9); opacity: .75; }
+  62% { transform: rotate(-3.6deg) scale(1.02); opacity: 1; }
+  100% { transform: rotate(-2.5deg) scale(1); opacity: 1; }
+}
+
 /* ---------- очки ---------- */
 .theme-rere .score__num,
 .theme-rere .mine__num { letter-spacing: .02em; padding: 4px 4px 8px; }
