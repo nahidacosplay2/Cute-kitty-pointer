@@ -728,3 +728,30 @@ test('приложение для Android отдаёт сайту вибраци
   assert.ok(/if \(appBuzz\(pattern\)\) return;/.test(fx), 'сайт сначала просит вибрацию у приложения');
   assert.ok(smoke.includes("grep -aq 'buzz'"), 'проверка на эмуляторе смотрит, что метод попал в сборку');
 });
+
+test('подсказки «за что»: большой список, каждый раз новый набор и кубик «ещё»', async () => {
+  const { NOTE_CHIPS, T } = await import('../docs/js/text.js');
+  const { NOTE_LIMIT } = await import('../docs/js/core/ledger.js');
+  const views = readFileSync(new URL('../docs/js/ui/views.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../docs/css/base.css', import.meta.url), 'utf8');
+
+  for (const [kind, min] of [['plus', 30], ['minus', 16]]) {
+    const pool = NOTE_CHIPS[kind];
+    assert.ok(pool.length >= min, `«за что» много: ${kind} — ${pool.length} (нужно ≥ ${min})`);
+    assert.equal(new Set(pool).size, pool.length, `${kind}: без повторов`);
+    for (const text of pool) {
+      assert.ok(Array.from(text).length <= NOTE_LIMIT, `${kind}: «${text}» влазит в подпись истории`);
+      assert.ok(!/[A-Za-z]/.test(text), `${kind}: «${text}» без латиницы`);
+      assert.ok(text.trim() === text && text.length > 3, `${kind}: «${text}» — настоящая фраза`);
+    }
+  }
+
+  // показывается несколько наугад, а не весь список разом
+  assert.ok(/const CHIPS_SHOWN = \{ plus: 5, minus: 4 \}/.test(views), 'показываем пять (или четыре) подсказок');
+  assert.ok(/shuffled\(pool\)\.slice\(0, want\)/.test(views), 'набор перемешивается наугад');
+  assert.ok(/picked\.join\('\|'\) !== lastChips\.join\('\|'\)/.test(views), 'подряд один и тот же набор не выпадает');
+  // кубик перемешивает заново, не закрывая окно
+  assert.ok(views.includes('chip--dice') && css.includes('.chip--dice'), 'кубик «ещё» есть и нарисован');
+  assert.ok(/replay\(dice, 'is-rolling'\)/.test(views) && css.includes('.chip--dice.is-rolling'), 'кубик крутится');
+  assert.ok(typeof T.noteDice === 'string' && typeof T.noteDiceMore === 'string', 'подписи кубика в словаре');
+});

@@ -181,6 +181,19 @@ export function loginView({ me, onSubmit }) {
 
 // ---------------------------------------------------------------- диалог «точно?»
 
+/** Сколько подсказок «за что» показывать за раз (остальные ждут своего часа в списке). */
+const CHIPS_SHOWN = { plus: 5, minus: 4 };
+
+/** Перемешивает список наугад (копия Фишера—Йетса): подсказки каждый раз новые. */
+const shuffled = (list) => {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
+
 export function confirmDialog({ partner }) {
   const img = sticker('plus', { class: 'confirm__sticker' });
   const title = h('h2', { class: 'confirm__title', id: 'confirm-title' });
@@ -203,6 +216,32 @@ export function confirmDialog({ partner }) {
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   cancel.addEventListener('click', () => dialog.close());
 
+  // Подсказки «за что» каждый раз новые: берём несколько наугад из большого списка, а кубик
+  // «🎲 ещё» перемешивает заново, не закрывая окно. Прежний набор запоминаем, чтобы подряд
+  // не выпадал один и тот же.
+  let chipKind = 'plus';
+  let lastChips = [];
+  const dice = h('button', {
+    class: 'chip chip--dice', type: 'button', title: T.noteDiceMore, 'aria-label': T.noteDiceMore,
+    onClick: () => {
+      paintChips();
+      replay(dice, 'is-rolling');
+    },
+  }, h('span', { class: 'chip__die', 'aria-hidden': 'true' }, '🎲'), T.noteDice);
+  function paintChips() {
+    const pool = NOTE_CHIPS[chipKind];
+    const want = Math.min(CHIPS_SHOWN[chipKind] ?? 5, pool.length);
+    let picked = lastChips;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      picked = shuffled(pool).slice(0, want);
+      if (picked.join('|') !== lastChips.join('|')) break;
+    }
+    lastChips = picked;
+    clear(chips).append(...picked.map((text) => h('button', {
+      class: 'chip', type: 'button', onClick: () => { note.value = text; ok.focus(); },
+    }, text)), dice);
+  }
+
   /** → Promise<{ note } | null> */
   function ask(delta) {
     const kind = delta > 0 ? 'plus' : 'minus';
@@ -210,9 +249,8 @@ export function confirmDialog({ partner }) {
     const [before, , after] = kind === 'plus' ? T.confirmPlus(partner) : T.confirmMinus(partner);
     clear(title).append(before, h('b', null, nameOf(partner)), after);
     note.value = '';
-    clear(chips).append(...NOTE_CHIPS[kind].map((text) => h('button', {
-      class: 'chip', type: 'button', onClick: () => { note.value = text; ok.focus(); },
-    }, text)));
+    chipKind = kind;
+    paintChips();
     ok.className = `btn btn--${kind}`;
     ok.textContent = kind === 'plus' ? T.okPlus : T.okMinus;
 
