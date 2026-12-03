@@ -797,6 +797,7 @@ test('раунд 12: виджет не падает, а страница цен�
   // CI теперь надувает макет ровно как launcher — битая разметка не доедет до релиза
   assert.ok(main.includes('app.goodkitty.points.SELFTEST') && main.includes('WIDGET-INFLATE-OK'), 'в MainActivity есть self-тест');
   assert.ok(main.includes('KittyWidget.build(this).apply(this, host)'), 'self-тест надувает RemoteViews');
+  assert.ok(main.includes('protected void onNewIntent(Intent intent)') && main.includes('maybeSelfTest(intent)'), 'singleTask: self-тест ловится и в onNewIntent');
   assert.ok(smoke.includes('WIDGET-INFLATE-OK') && smoke.includes('-a app.goodkitty.points.SELFTEST'), 'smoke гоняет self-тест на эмуляторе');
 
   // центровка: физический фолбэк раньше margin-inline (старые WebView его не понимали)

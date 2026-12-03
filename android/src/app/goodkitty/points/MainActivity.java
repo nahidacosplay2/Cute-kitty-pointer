@@ -74,9 +74,8 @@ public class MainActivity extends Activity {
 
         // Self-тест сборки (его шлёт CI-эмулятор): надуваем макет виджета прямо в процессе,
         // как это делает launcher. Сломанный res/layout сразу попадёт в лог и проверка упадёт.
-        if (getIntent() != null && "app.goodkitty.points.SELFTEST".equals(getIntent().getAction())) {
-            widgetSelfTest();
-        }
+        // singleTask: повторный запуск приходит и в onCreate (холодный старт), и в onNewIntent.
+        maybeSelfTest(getIntent());
 
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -118,6 +117,20 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             android.util.Log.e("KittySelfTest", "WIDGET-INFLATE-FAIL", t);
         }
+    }
+
+    /** Self-тест приходит action'ом app.goodkitty.points.SELFTEST — смотрим и тут, и в onNewIntent. */
+    private void maybeSelfTest(Intent intent) {
+        if (intent != null && "app.goodkitty.points.SELFTEST".equals(intent.getAction())) {
+            widgetSelfTest();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        maybeSelfTest(intent);
     }
 
     private void askNotificationPermission() {

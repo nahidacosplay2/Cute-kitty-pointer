@@ -62,9 +62,10 @@ adb logcat -c >/dev/null 2>&1 || true
 adb shell am start -n "$PKG/.MainActivity" -a app.goodkitty.points.SELFTEST >selftest.log 2>&1 || true
 sleep 2
 inflate="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-INFLATE-OK' | tr -d '\r')"
+inflate_log="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | tail -n 6 | tr '\n' ' ' | tr -d '\r')"
 case "$inflate" in
   [1-9]*) note "виджет-макет" "RemoteViews надут в процессе приложения: макет виджета жив" ;;
-  *) bad "виджет-макет" "макет виджета не надулся (WIDGET-INFLATE-OK нет в logcat)" ;;
+  *) bad "виджет-макет" "макет виджета не надут: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
 esac
 
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
