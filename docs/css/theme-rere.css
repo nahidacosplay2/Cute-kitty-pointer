@@ -67,6 +67,7 @@
   pointer-events: none;
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк: inset не понимали до Chrome 87 */
   inset: 0;
   background-image: radial-gradient(rgba(255, 164, 20, .26) 3px, transparent 3.5px);
   background-size: 28px 28px;
@@ -107,6 +108,10 @@
   aspect-ratio: 900 / 1044;
   margin-top: 2px;
 }
+/* старым WebView aspect-ratio незнаком: высоту держим паддингом в % от ширины (1044/900) */
+@supports not (aspect-ratio: 1 / 1) {
+  .theme-rere .hero__art { padding-top: 116%; }
+}
 /* вращающиеся лучи */
 .theme-rere .hero__art::before {
   /* чистая декорация: тапы проходят насквозь к картинке и облачку */
@@ -146,6 +151,9 @@
   overflow: hidden;
   transform: rotate(-2.5deg);
   animation: photo-in .6s var(--spring) both;
+}
+@supports not (aspect-ratio: 1 / 1) {
+  .theme-rere .hero--photo .hero__art { padding-top: 100%; }
 }
 @keyframes photo-in { from { transform: rotate(4deg) scale(.9); } }
 .theme-rere .hero--photo .hero__art::before { display: none; }

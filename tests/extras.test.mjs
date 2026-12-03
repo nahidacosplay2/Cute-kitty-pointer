@@ -779,3 +779,38 @@ test('виджет загорается огоньком «там новое», 
   assert.ok(strings.includes('widget_fresh_one') && strings.includes('widget_fresh_many'), 'подписи в словаре');
   assert.ok(chip.includes('#FF8FB1'), 'пилюля розовая — не спутать с жёлтым таймером');
 });
+
+test('раунд 12: виджет не падает, а страница центрирована и на старых WebView', () => {
+  const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+  const appCss = readFileSync(new URL('../docs/css/app.css', import.meta.url), 'utf8');
+  const landing = readFileSync(new URL('../docs/css/landing.css', import.meta.url), 'utf8');
+  const murk = readFileSync(new URL('../docs/css/theme-murk.css', import.meta.url), 'utf8');
+  const rere = readFileSync(new URL('../docs/css/theme-rere.css', import.meta.url), 'utf8');
+
+  // виджет: неожиданное исключение не убивает плашку launchera — отдаём пустую заготовку
+  assert.ok(/static void update\(Context context\) \{\n        try \{/.test(widget), 'update обёрнут в try');
+  assert.ok(widget.includes('new RemoteViews(context.getPackageName(), R.layout.widget_kitty)'), 'фолбэк: пустой макет');
+  assert.ok(/static RemoteViews build\(Context context\)/.test(widget) && !widget.includes('private static RemoteViews build'), 'build виден self-тесту');
+
+  // CI теперь надувает макет ровно как launcher — битая разметка не доедет до релиза
+  assert.ok(main.includes('app.goodkitty.points.SELFTEST') && main.includes('WIDGET-INFLATE-OK'), 'в MainActivity есть self-тест');
+  assert.ok(main.includes('KittyWidget.build(this).apply(this, host)'), 'self-тест надувает RemoteViews');
+  assert.ok(smoke.includes('WIDGET-INFLATE-OK') && smoke.includes('-a app.goodkitty.points.SELFTEST'), 'smoke гоняет self-тест на эмуляторе');
+
+  // центровка: физический фолбэк раньше margin-inline (старые WebView его не понимали)
+  for (const [css, name] of [[appCss, 'app'], [landing, 'landing']]) {
+    const i = css.indexOf('margin-left: auto; margin-right: auto;');
+    const j = css.indexOf('margin-inline: auto;');
+    assert.ok(i > -1 && j > i, name + ': фолбэк центровки раньше margin-inline');
+  }
+  // «экран» героя и персонаж не схлопываются без aspect-ratio
+  assert.ok(murk.includes('@supports not (aspect-ratio: 1 / 1)') && murk.includes('padding-top: 83.3333%'), 'murk: фолбэк высоты');
+  assert.ok(rere.includes('@supports not (aspect-ratio: 1 / 1)') && rere.includes('padding-top: 116%'), 'rere: фолбэк высоты');
+  // оверлеи: физический inset раньше inset
+  const fb = appCss.indexOf('top: 0; right: 0; bottom: 0; left: 0;');
+  assert.ok(fb > -1 && fb < appCss.indexOf('inset: 0;'), 'app: фолбэк inset раньше inset');
+  // горизонтальный оверфлоу: hidden раньше clip
+  assert.ok(appCss.indexOf('overflow-x: hidden;') < appCss.indexOf('overflow-x: clip;'), 'app: clip с фолбэком');
+});

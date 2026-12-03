@@ -66,6 +66,7 @@
   pointer-events: none;
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк: inset не понимали до Chrome 87 */
   inset: 0;
   background-image:
     linear-gradient(rgba(126, 200, 255, .07) 1px, transparent 1px),
@@ -142,6 +143,10 @@
     0 30px 60px rgba(0, 4, 30, .6);
   background: #0a1a5c;
 }
+/* старым WebView (до Chrome 88) aspect-ratio незнаком: высота «экрана» паддингом в % от ширины */
+@supports not (aspect-ratio: 1 / 1) {
+  .theme-murk .hero__art { padding-top: 83.3333%; }
+}
 .theme-murk .hero__img {
   transform-origin: 60% 22%;
   animation: art-breathe 14s ease-in-out infinite alternate;
@@ -154,6 +159,7 @@
 .theme-murk .hero__art::before {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк: inset не понимали до Chrome 87 */
   inset: 0;
   z-index: 1;
   background: repeating-linear-gradient(180deg, rgba(0, 10, 50, 0) 0 3px, rgba(0, 10, 50, .1) 3px 4px);
@@ -162,6 +168,7 @@
 .theme-murk .hero__art::after {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк: inset не понимали до Chrome 87 */
   inset: 0;
   z-index: 1;
   background:
@@ -291,8 +298,10 @@
 /* планшет и телефон на боку: арт пониже, чтобы наклейки были видны без прокрутки */
 @media (min-width: 600px) and (max-width: 959.98px) {
   .theme-murk .hero__art { aspect-ratio: 16 / 10; width: 100%; max-height: max(48vh, 220px); }
+  @supports not (aspect-ratio: 1 / 1) { .theme-murk .hero__art { padding-top: 62.5%; } }
 }
 @media (min-width: 960px) {
   .theme-murk .hero__art { aspect-ratio: 4 / 5; max-height: calc(100vh - 210px); width: 100%; }
+  @supports not (aspect-ratio: 1 / 1) { .theme-murk .hero__art { padding-top: 125%; } }
   .theme-murk .hero__bubble { margin: -44px 22px 0; padding: 22px 24px 22px; }
 }

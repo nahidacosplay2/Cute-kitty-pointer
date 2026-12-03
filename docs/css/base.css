@@ -187,6 +187,7 @@ a { color: inherit; -webkit-tap-highlight-color: transparent; }
 .btn::before {
   content: '';
   position: absolute;
+  top: 3px; right: 10px; bottom: auto; left: 10px;
   inset: 3px 10px auto 10px;
   height: 42%;
   border-radius: inherit;
@@ -198,6 +199,7 @@ a { color: inherit; -webkit-tap-highlight-color: transparent; }
 .btn::after {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   background: linear-gradient(115deg, transparent 32%, rgba(255, 255, 255, .7) 50%, transparent 68%);
   transform: translateX(-130%);
@@ -392,7 +394,7 @@ button.chip--dice:hover { box-shadow: none; outline-color: var(--pri); color: va
 .avatar[data-who='murk'] { --ring-a: var(--murk-a); --ring-b: var(--murk-b); --halo: #8ff5dc; --halo-w: .74; --halo-up: -.4; --halo-tilt: -7deg; }
 .avatar[data-who='rere'] { --ring-a: var(--rere-a); --ring-b: var(--rere-b); --halo: #ffb44a; --halo-w: .6; --halo-up: -.5; --halo-tilt: 6deg; }
 .avatar__ring {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   border-radius: 50%;
   padding: calc(var(--size) * .055);
   background: conic-gradient(from 210deg, var(--ring-a), var(--ring-b), var(--ring-a));
@@ -508,7 +510,7 @@ dialog:not([open]) { display: none !important; }
 
 /* ---------- фоновые искорки и праздничные звёздочки ---------- */
 .fx-ambient {
-  position: fixed; inset: 0;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;

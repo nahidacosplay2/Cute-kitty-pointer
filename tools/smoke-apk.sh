@@ -55,6 +55,18 @@ adb shell am broadcast -a app.goodkitty.points.STATE -n "$PKG/.KittyWidgetProvid
   && note "broadcast" "ACTION_STATE доставлен приёмнику" \
   || bad "broadcast" "$(oneline < widget.log)"
 
+# макет виджета: приложение само надувает RemoteViews (apply в пустой контейнер) — ровно то,
+# что делает launcher при размещении виджета. Сломанный res/layout или ресурс уронят apply,
+# и в logcat не появится WIDGET-INFLATE-OK — проверка упадёт вместо релиза с мёртвым виджетом.
+adb logcat -c >/dev/null 2>&1 || true
+adb shell am start -n "$PKG/.MainActivity" -a app.goodkitty.points.SELFTEST >selftest.log 2>&1 || true
+sleep 2
+inflate="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-INFLATE-OK' | tr -d '\r')"
+case "$inflate" in
+  [1-9]*) note "виджет-макет" "RemoteViews надут в процессе приложения: макет виджета жив" ;;
+  *) bad "виджет-макет" "макет виджета не надулся (WIDGET-INFLATE-OK нет в logcat)" ;;
+esac
+
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
 # Проверяем, что метод действительно попал в код приложения — иначе отклик будет немым.
 # (На эмуляторе мотора обычно нет, поэтому проверить сам толчок нельзя — смотрим в classes.dex.)

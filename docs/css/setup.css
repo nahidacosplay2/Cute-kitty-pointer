@@ -38,6 +38,7 @@
 
 .theme-setup .scene {
   position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   z-index: 0;
   overflow: hidden;
@@ -51,6 +52,7 @@
 .theme-setup .scene::before {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   background-image: radial-gradient(rgba(124, 92, 255, .16) 2.5px, transparent 3px);
   background-size: 26px 26px;
@@ -60,6 +62,7 @@
   position: relative;
   z-index: 1;
   width: min(100% - 28px, 620px);
+  margin-left: auto; margin-right: auto; /* фолбэк для старых WebView */
   margin-inline: auto;
   padding: max(14px, env(safe-area-inset-top)) 0 calc(48px + env(safe-area-inset-bottom));
   display: grid;
@@ -281,5 +284,5 @@
 
 @media (min-width: 640px) {
   .step { padding: 24px; }
-  .faq { padding-inline: 24px; }
+  .faq { padding-left: 24px; padding-right: 24px; padding-inline: 24px; }
 }
