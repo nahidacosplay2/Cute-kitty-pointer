@@ -72,7 +72,8 @@ const LINE_HOLD_MS = 9_000;
 sound.wave = profile.wave;
 ambient($('#ambient'), me === 'murk'
   ? { count: 46, colors: profile.sparkle, shapes: ['star4', 'dot', 'dot'], size: [3, 13] }
-  : { count: 26, colors: ['#ffffff', '#ffc21a', '#ff9d0a', '#ff7b6b'], shapes: ['star5', 'star4'], size: [8, 20], anim: 'drift' });
+  // у Ибуки в фоне плывут не только звёздочки, но и сердечки с лапками
+  : { count: 30, colors: ['#ffffff', '#ffc21a', '#ff9d0a', '#ff7b6b', '#ff8fb1'], shapes: ['heart', 'star5', 'paw', 'star4'], size: [8, 20], anim: 'drift' });
 clickSparkles(fxEl, profile.sparkle);
 
 function show(node) {
@@ -164,6 +165,7 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     heroPics: builtinHeroes,
     heroFavs: [],            // избранное котика: такие картинки крутятся в окошке чаще
     heroEntries: new Map(), // свои картинки для диалога: отпечаток → { src, … }
+    heroBad: new Map(),     // адрес картинки, которая не загрузилась → когда это случилось
     heroShown: false,
     lines: null,         // лист «Реплики»
     fresh: { pics: 0, lines: 0 }, // сколько подарков ещё не посмотрели (огоньки на кнопках)
@@ -193,7 +195,9 @@ async function enter({ vk, signKey, userKey }, { greet }) {
         updateHero(state);
         syncGallery(state);
         sound.play('tap');
+        buzz(10); // совсем короткий отклик: видно и пальцем, что картинка сменилась
       },
+      heroError: (pic) => onHeroError(state, pic),
       gallery: () => {
         sound.play('tap');
         state.fresh.pics = 0; // посмотрели — огонёк гаснет
@@ -204,11 +208,11 @@ async function enter({ vk, signKey, userKey }, { greet }) {
       // тап по облачку с репликой — герой говорит что-нибудь другое
       nextLine: () => {
         sound.play('tap');
+        buzz(10);
         // явный тап важнее «удержания»: новую реплику показываем сразу и держим её, иначе
         // фоновый таймер (раз в 11 с) перебивал её почти мгновенно — выглядело как две смены подряд
         say(state, voice.chat(slotOf()) || T.lineAllMuted, LINE_HOLD_MS);
-        const at = centre(view.el.bubble);
-        burst(fxEl, at.x, at.y, { count: 8, colors: profile.sparkle, power: 0.35 });
+        sparkleAt(view.el.bubble, { count: 10, power: 0.4 });
       },
       lines: () => {
         sound.play('tap');
@@ -259,7 +263,11 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   every(250, () => tickCooldown(state));
   every(30_000, () => view.refreshTimes(now()));
   every(11_000, () => {
-    if (!document.hidden && Date.now() > state.lineHoldUntil) say(state, voice.chat(slotOf()));
+    // Герой ещё договаривает прошлую реплику по букве — не перебиваем: иначе фраза обрывалась
+    // на полуслове (у Арис печать идёт по буквам, и длинная реплика печатается больше секунды).
+    if (document.hidden || Date.now() <= state.lineHoldUntil) return;
+    if (state.view?.isSpeaking?.()) return;
+    say(state, voice.chat(slotOf()));
   });
   every(20_000, () => {
     // Отсчёт идёт от последней смены — в том числе ручной. Раньше номер «смены» брался из
@@ -289,7 +297,10 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     wake();
   });
   listen(window, 'pagehide', () => pulse(state, false, { keepalive: true }));
-  listen(window, 'online', wake);
+  listen(window, 'online', () => {
+    state.heroBad.clear(); // связь вернулась: картинки, которые не загрузились, пробуем снова
+    wake();
+  });
   listen(window, 'focus', wake);
   listen(window, 'storage', (e) => {
     if (e.key === 'gkp.vault' && e.newValue) {
@@ -304,9 +315,67 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   });
 }
 
+/**
+ * Искорки над облачком — теми фигурками и цветами, которые любит этот котик
+ * (у Ибуки сердечки и лапки, у Арис пиксельные звёздочки).
+ */
+function sparkleAt(el, { count = 10, power = 0.4, rise = 0.2 } = {}) {
+  if (!el || document.hidden) return;
+  const at = centre(el);
+  burst(fxEl, at.x, at.y - at.h * rise, {
+    count, colors: profile.fxColors ?? profile.sparkle, shapes: profile.fxShapes ?? ['star5', 'star4', 'dot'], power,
+  });
+}
+
+/**
+ * Окошко радуется: герой подпрыгивает, из облачка летят сердечки, телефон коротко вибрирует.
+ * Так подарок, приход напарника и новое звание видны сразу, а не только в уведомлении.
+ */
+function cheer(state, { count = 14, power = 0.55, pattern = [12, 34, 12] } = {}) {
+  const view = state.view;
+  if (!view || !state.alive || document.hidden) return;
+  view.react('happy');
+  sparkleAt(view.el.bubble, { count, power });
+  if (pattern) buzz(pattern);
+}
+
+/** Сколько не трогать картинку, которая не загрузилась: вдруг это был один моргнувший запрос. */
+const BAD_PIC_MS = 60_000;
+
+/** Адреса картинок, которые сейчас не стоит показывать (старые неудачи сами забываются). */
+function badPics(state) {
+  const at = Date.now();
+  for (const [src, when] of state.heroBad) if (at - when > BAD_PIC_MS) state.heroBad.delete(src);
+  return new Set(state.heroBad.keys());
+}
+
+/**
+ * Картинка не загрузилась (сеть моргнула, а свои байты расшифровались в ссылку, которая ожила).
+ * Раньше окошко оставалось пустым: слой прозрачный, а адрес уже записан как «показанный»,
+ * поэтому дальше ничего не менялось. Теперь убираем эту картинку и показываем следующую.
+ */
+function onHeroError(state, pic) {
+  if (!state.alive || !pic?.src) return;
+  state.heroBad.set(pic.src, Date.now());
+  state.heroSrc = ''; // разрешаем показать другую картинку
+  state.heroPics = state.heroPics.filter((p) => p !== pic);
+  state.heroPinned = null;
+  if (pic.pic) {
+    // своя картинка: попробуем скачать её заново попозже, а после нескольких неудач махнём лапкой
+    pic.src = null;
+    pic.fails = (pic.fails ?? 0) + 1;
+    if (pic.fails >= PIC_TRIES) pic.broken = true;
+    else pic.retryAt = Date.now() + PIC_RETRY_MS * pic.fails;
+  }
+  advanceHero(state);
+  updateHero(state);
+}
+
 function say(state, text, holdMs = 0) {
   if (!text) return; // котик спрятал все реплики этого события — молчим
-  state.view.say(text);
+  // holdMs > 0 значит реплику позвали нарочно (тап, подарок, «сказать сейчас») — на такую
+  // герой откликается сильнее, чем на фоновую болтовню раз в 11 секунд
+  state.view.say(text, holdMs > 0);
   if (holdMs) state.lineHoldUntil = Date.now() + holdMs;
 }
 
@@ -334,7 +403,7 @@ function updateHero(state) {
   const pick = (state.heroPinned && state.heroPics.find((p) => p.id === state.heroPinned))
     || pickHero(state.heroPics, slot, state.heroTurn, state.heroFavs)
     // спрятаны все картинки до единой: крутим встроенные, чтобы окошко не застывало и не пустовало
-    || pickHero(builtinHeroes, slot, state.heroTurn, []);
+    || pickHero(builtinHeroes.filter((b) => !badPics(state).has(b.src)), slot, state.heroTurn, []);
   if (!pick) return;
   if (pick.src) {
     // настоящая смена картинки — отсчёт до следующей идёт от этого момента
@@ -556,6 +625,7 @@ function celebrateRank(state, rank) {
   sound.play('hello');
   notify({ kind: 'plus', icon: rank.emoji, title: T.rankNews(rank.title), text: line || undefined, ms: 8000 });
   appNotify('ready', line || T.rankNews(rank.title), T.rankNews(rank.title));
+  cheer(state, { count: 18, power: 0.65 }); // новое звание — самая большая радость
 }
 
 /**
@@ -668,6 +738,7 @@ function applyPresence(state) {
     if (!document.hidden) {
       notify({ kind: 'ok', icon: '💚', title: shout('online') });
       sound.play('hello');
+      cheer(state, { count: 10, power: 0.45, pattern: [10] }); // напарник пришёл — герой подпрыгивает
     }
     // уведомление приложения долетит, даже если окно свёрнуто
     appNotify('online', shout('online'), T.appOnlineText);
@@ -1010,6 +1081,7 @@ function announceGifts(state) {
   notify({ kind: 'plus', icon: '🖼', title: shout('gotPic'), ms: 8000 });
   appNotify('gift', shout('gotPic'), T.galGiftNews(nameOf(partner)));
   sound.play('hello');
+  cheer(state); // подарок прилетел — окошко радуется вместе с котиком
   if (!document.hidden) syncGallery(state);
 }
 
@@ -1121,6 +1193,7 @@ function announceLines(state) {
   });
   appNotify('gift', line || T.linesGiftNews(nameOf(partner)), T.linesGiftNews(nameOf(partner)));
   sound.play('hello');
+  cheer(state);
 }
 
 // ---------- новости от напарника ----------

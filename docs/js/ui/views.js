@@ -6,6 +6,7 @@ import { NOTE_LIMIT } from '../core/ledger.js';
 import { NOTE_CHIPS, T, formatAgo, formatCountdown, formatScore, rankOf } from '../text.js';
 import { aimPosition } from './aim.js';
 import { $, clear, h, reducedMotion, replay, svg } from './dom.js';
+import { sound } from './fx.js';
 import { ICONS } from './icons.js';
 
 // ---------------------------------------------------------------- имена и аватарки
@@ -237,25 +238,45 @@ export function confirmDialog({ partner }) {
 
 // ---------------------------------------------------------------- главная
 
-function typeLine(el, text, state) {
+// Как быстро печатается реплика. Потолок TYPE_MAX_MS нужен, чтобы длинная фраза не ползла
+// несколько секунд (при 32 мс на букву 140 символов — это 4,5 с, и окошко казалось «мёртвым»).
+const TYPE_STEP_MS = 20;
+const TYPE_MIN_MS = 9;
+const TYPE_MAX_MS = 1400;
+
+/**
+ * Печатает реплику по букве, как в диалогах старых RPG, и сообщает, когда закончил (`onDone`).
+ * `state.finish()` — досказать мгновенно: так работает тап по облачку во время печати.
+ */
+function typeLine(el, text, state, onDone) {
   clearInterval(state.timer);
+  state.timer = 0;
   const chars = Array.from(text);
-  if (reducedMotion()) {
+  const finish = () => {
+    clearInterval(state.timer);
+    state.timer = 0;
+    state.finish = null; // реплика досказана — тап по облачку снова зовёт новую
     el.textContent = text;
     // текст показан целиком — метка не нужна, иначе осталась бы от прошлой реплики
     el.removeAttribute('aria-label');
+    onDone?.();
+  };
+  if (reducedMotion() || chars.length <= 1) {
+    finish();
     return;
   }
   const caret = h('span', { class: 'caret', 'aria-hidden': 'true' });
   const node = document.createTextNode('');
   clear(el).append(node, caret);
   el.setAttribute('aria-label', text);
+  state.finish = finish;
   let i = 0;
+  const step = Math.max(TYPE_MIN_MS, Math.min(TYPE_STEP_MS, Math.round(TYPE_MAX_MS / chars.length)));
   state.timer = setInterval(() => {
     i += 1;
     node.data = chars.slice(0, i).join('');
-    if (i >= chars.length) clearInterval(state.timer);
-  }, 32);
+    if (i >= chars.length) finish();
+  }, step);
 }
 
 /** Плавно «докручивает» число до нового значения. */
@@ -293,7 +314,7 @@ export function mainView({ me, speaker, typewriter, on }) {
   const profile = PROFILES[me];
   const partner = profile.to; // чьи очки я меняю
   const { minus } = profile; // знак «минус», который есть в шрифте темы
-  const typing = { timer: 0 };
+  const typing = { timer: 0, finish: null }; // finish — досказать реплику мгновенно (см. typeLine)
   let historyOpen = false;
   let lastHistory = [];
   let seenEvents = null; // ключи уже показанных событий — чтобы анимировать только новые
@@ -352,9 +373,43 @@ export function mainView({ me, speaker, typewriter, on }) {
   const heroResize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => heroLayers.forEach(aimHero)) : null;
   const art = h('div', { class: 'hero__art', role: 'button', tabindex: '0', title: T.nextHero, 'aria-label': T.nextHero }, ...heroLayers);
   heroResize?.observe(art);
-  art.addEventListener('click', () => on.nextHero());
+  // Картинку можно листать не только тапом, но и свайпом — на телефоне так удобнее.
+  // `touch-action: pan-y` в стилях оставляет страничке вертикальную прокрутку, а нам — горизонталь.
+  const SWIPE_PX = 44;
+  let drag = null;    // откуда повели пальцем
+  let swiped = false; // свайп уже сменил картинку: клик, который браузер даст следом, не нужен
+  art.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY };
+    swiped = false;
+  });
+  art.addEventListener('pointerup', (e) => {
+    const from = drag;
+    drag = null;
+    if (!from) return;
+    const dx = e.clientX - from.x;
+    const dy = e.clientY - from.y;
+    if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(dy)) return; // это был тап или прокрутка
+    swiped = true;
+    on.nextHero();
+  });
+  art.addEventListener('pointercancel', () => { drag = null; });
+  art.addEventListener('click', (e) => {
+    if (swiped) { // свайп уже всё сделал — не меняем картинку второй раз
+      swiped = false;
+      e.preventDefault();
+      return;
+    }
+    on.nextHero();
+  });
   art.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    on.nextHero();
+  });
+  // стрелки — тоже «листать картинку»: с клавиатуры это привычнее, чем Enter
+  art.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
     on.nextHero();
   });
@@ -366,7 +421,31 @@ export function mainView({ me, speaker, typewriter, on }) {
   const againKey = h('button', { class: 'sr-only', type: 'button', 'aria-label': T.nextLine }, T.nextLine);
   const bubble = h('div', { class: 'hero__bubble', 'data-speaker': speaker, title: T.nextLine },
     h('p', { class: 'hero__hello' }, 'Привет, ', nameEl(me), '!'), line, againKey);
-  bubble.addEventListener('click', () => on.nextLine?.());
+  bubble.addEventListener('click', () => {
+    // как в RPG: тап во время печати досказывает реплику целиком, а следующий тап зовёт новую
+    if (typing.finish) {
+      sound.play('tap');
+      typing.finish();
+      return;
+    }
+    on.nextLine?.();
+  });
+
+  /**
+   * Окошко «оживает»: облачко вздрагивает, а герой откликается — так сразу видно, что тап
+   * сработал. kind: 'tap' — котик нажал сам, 'line' — фоновая реплика (только облачко: герой
+   * прыгает раз в 11 секунд — это уже не мило, а назойливо), 'swap' — сменилась картинка,
+   * 'happy' — радость (подарок, напарник пришёл, новое звание).
+   */
+  const react = (kind = 'tap') => {
+    if (reducedMotion()) return;
+    replay(bubble, 'is-speaking');
+    if (kind === 'line') return;
+    // «прыжок» и «влетание» картинки анимируют одно и то же свойство, поэтому второй класс
+    // снимаем: иначе побеждал бы тот, что объявлен в стилях позже, а не тот, что нужен сейчас
+    art.classList.remove(kind === 'swap' ? 'is-happy' : 'is-swap');
+    replay(art, kind === 'swap' ? 'is-swap' : 'is-happy');
+  };
   const hero = h('section', { class: 'hero', 'aria-label': speaker }, art, bubble);
 
   // --- плашка
@@ -506,14 +585,35 @@ export function mainView({ me, speaker, typewriter, on }) {
       linesBtn.setAttribute('aria-label', lines ? `${T.linesTitle}: ${T.freshNew(lines)}` : T.linesTitle);
     },
 
-    /** Реплика персонажа в облачке. */
-    say(text) {
-      if (typewriter) typeLine(line, text, typing);
-      else {
+    /**
+     * Реплика персонажа в облачке.
+     * `strong` = true, когда её позвали нарочно (тап, подарок, «сказать сейчас»): тогда герой
+     * откликается всем телом, а не только облачком.
+     */
+    say(text, strong = false) {
+      react(strong ? 'tap' : 'line'); // облачко отвечает на реплику в обеих темах
+      if (!typewriter) {
         line.textContent = text;
         replay(line, 'is-popping');
+        return;
       }
+      // реплика печатается: подсказка облачка меняется на «досказать», а «дальше» ждёт
+      bubble.classList.add('is-typing');
+      bubble.title = T.lineSkip;
+      againKey.setAttribute('aria-label', T.lineSkip); // скринридер должен слышать то же, что видит глаз
+      typeLine(line, text, typing, () => {
+        bubble.classList.remove('is-typing');
+        bubble.title = T.nextLine;
+        againKey.setAttribute('aria-label', T.nextLine);
+        if (!reducedMotion()) replay(line, 'is-typed'); // «динь» — реплика досказана
+      });
     },
+
+    /** Герой ещё договаривает реплику по букве — фоновым репликам лучше подождать. */
+    isSpeaking: () => Boolean(typing.finish),
+
+    /** Окошко радуется: подарок, приход напарника, новое звание. */
+    react,
 
     /** Очки. `animate` = 'up' | 'down' | null для каждого из чисел. */
     setScores({ partnerPoints, myPoints }) {
@@ -572,9 +672,13 @@ export function mainView({ me, speaker, typewriter, on }) {
       } else if (!pic.width) {
         next.addEventListener('load', () => aimHero(next), { once: true });
       }
+      // картинка не загрузилась (сеть моргнула, ссылка на свои байты ожила): скажем приложению,
+      // чтобы показало другую — иначе окошко осталось бы пустым (слой прозрачный)
+      next.addEventListener('error', () => on.heroError?.(pic), { once: true });
       hero.classList.toggle('hero--photo', !pic.cutout);
       for (const layer of heroLayers) layer.classList.toggle('is-on', layer === next);
       heroFront = heroLayers.indexOf(next);
+      react('swap'); // новая картинка «влетает» — смену видно даже без звука
       aimHero(next);
       requestAnimationFrame(() => aimHero(next)); // рамка могла сменить размер вместе с видом картинки
     },

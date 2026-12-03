@@ -161,7 +161,9 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 /* ---------- герой: арт + реплика ---------- */
 .hero { position: relative; min-width: 0; }
 /* --focus-y: на какой высоте кадра (0…1) должно оказаться «главное» на картинке — см. aimHero в views.js */
-.hero__art { position: relative; --focus-y: .5; -webkit-tap-highlight-color: transparent; }
+/* touch-action: pan-y — вертикальную прокрутку странички не отнимаем, а горизонтальный свайп
+   по картинке отдаём ей самой (см. листание свайпом в views.js) */
+.hero__art { position: relative; --focus-y: .5; -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
 /* две картинки лежат одна на другой; видна та, что с классом is-on, — так они плавно сменяются */
 .hero__img {
   position: absolute;
@@ -989,10 +991,36 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 
 /* ---------- облачко с репликой — тоже кнопка ---------- */
-/* Нажал на облачко (или на подсказку в уголке) — герой скажет что-нибудь другое. */
+/* Нажал на облачко — герой скажет что-нибудь другое. */
 .hero__bubble {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- окошко отвечает на тап ---------- */
+/* Облачко вздрагивает, а герой откликается — так сразу видно, что тап сработал. Особенно это
+   важно у Арис, где реплика печатается по букве: без отклика казалось, что ничего не случилось.
+   Темы рисуют отклик по-своему: Ибуки — мягкое «желе», Арис — вспышка экрана (см. theme-*.css). */
+.hero__bubble { transition: transform .16s var(--spring, ease-out); }
+.hero__bubble:active { transform: scale(.975); }
+.hero__bubble.is-speaking { animation: bubble-speak .5s var(--spring, ease-out); }
+.hero__art.is-happy { animation: art-happy .6s var(--ease-out, ease-out); }
+.hero__art.is-swap { animation: art-swap .62s var(--spring, ease-out); }
+@keyframes bubble-speak {
+  0% { transform: scale(1); }
+  32% { transform: scale(1.025, .97); }
+  62% { transform: scale(.99, 1.02); }
+  100% { transform: scale(1); }
+}
+@keyframes art-happy {
+  0% { transform: translateY(0) scale(1); }
+  34% { transform: translateY(-2.4%) scale(1.014); }
+  68% { transform: translateY(.6%) scale(.996); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes art-swap {
+  0% { transform: scale(.982); opacity: .82; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 /* ---------- избранное в галерее ---------- */

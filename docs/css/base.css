@@ -502,6 +502,11 @@ dialog:not([open]) { display: none !important; }
   overflow: hidden;
   pointer-events: none;
 }
+:root {
+  /* лапка для искорок и фоновых мерцаний (см. .fx-piece--paw) */
+  --paw-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cellipse cx='12' cy='16' rx='6.4' ry='5.2'/%3E%3Ccircle cx='5.4' cy='10.4' r='2.6'/%3E%3Ccircle cx='9.7' cy='6.6' r='2.7'/%3E%3Ccircle cx='14.5' cy='6.6' r='2.7'/%3E%3Ccircle cx='18.7' cy='10.4' r='2.6'/%3E%3C/svg%3E");
+}
+
 .spark {
   position: absolute;
   left: var(--x); top: var(--y);
@@ -535,6 +540,17 @@ dialog:not([open]) { display: none !important; }
 .fx-piece--star5 { clip-path: polygon(50% 0, 62% 36%, 100% 38%, 70% 60%, 80% 96%, 50% 75%, 20% 96%, 30% 60%, 0 38%, 38% 36%); }
 .fx-piece--star4 { clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); }
 .fx-piece--dot { border-radius: 50%; }
+/* сердечко — в процентах, поэтому фигурка масштабируется вместе с размером искорки */
+.fx-piece--heart,
+.spark--heart {
+  clip-path: polygon(50% 100%, 6% 60%, 0 38%, 6% 20%, 22% 11%, 38% 17%, 50% 32%, 62% 17%, 78% 11%, 94% 20%, 100% 38%, 94% 60%);
+}
+/* лапка — маской по svg: цвет остаётся свой (currentColor / var(--c)) */
+.fx-piece--paw,
+.spark--paw {
+  -webkit-mask: var(--paw-mask) center / contain no-repeat;
+  mask: var(--paw-mask) center / contain no-repeat;
+}
 .fx-text {
   position: absolute; left: 0; top: 0;
   font-family: var(--font-cute);
