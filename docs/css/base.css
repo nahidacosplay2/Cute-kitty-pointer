@@ -361,6 +361,23 @@ a { color: inherit; -webkit-tap-highlight-color: transparent; }
 }
 button.chip:hover { transform: translateY(-2px) scale(1.04); box-shadow: inset 0 0 0 2px var(--pri); }
 button.chip:active { transform: scale(.94); }
+/* «🎲 ещё» — перемешать подсказки «за что»: та же пилюля, но пунктиром и прозрачная,
+   чтобы было видно: это не вариант ответа, а кубик */
+.chip--dice {
+  background: transparent;
+  box-shadow: none;
+  outline: 1.5px dashed var(--card-border);
+  outline-offset: -1.5px;
+  color: var(--ink-soft, var(--ink));
+}
+button.chip--dice:hover { box-shadow: none; outline-color: var(--pri); color: var(--ink); }
+.chip__die { display: inline-block; }
+.chip--dice.is-rolling .chip__die { animation: die-roll .5s var(--spring); }
+@keyframes die-roll {
+  0% { transform: rotate(0deg) scale(.7); }
+  60% { transform: rotate(300deg) scale(1.25); }
+  100% { transform: rotate(360deg) scale(1); }
+}
 
 /* ---------- аватарки с нимбом ---------- */
 .avatar {
