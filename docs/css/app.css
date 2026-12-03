@@ -7,6 +7,7 @@ body { background: var(--bg); }
 
 .scene {
   position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   z-index: 0;
   overflow: hidden;
@@ -22,6 +23,7 @@ body { background: var(--bg); }
   flex-direction: column;
   /* украшения (лучи, искорки) не должны растягивать страницу вбок */
   overflow-x: hidden;
+  overflow-x: hidden; /* старые WebView не знали clip — сначала скрытый скролл */
   overflow-x: clip;
 }
 
@@ -94,6 +96,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 /* ---------- каркас главной ---------- */
 .shell {
   width: min(100% - 28px, 1080px);
+  margin-left: auto; margin-right: auto; /* фолбэк: margin-inline появился только в Chrome 87 */
   margin-inline: auto;
   padding: max(12px, env(safe-area-inset-top)) 0 calc(40px + env(safe-area-inset-bottom));
   display: grid;
@@ -167,6 +170,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 /* две картинки лежат одна на другой; видна та, что с классом is-on, — так они плавно сменяются */
 .hero__img {
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   width: 100%;
   height: 100%;
@@ -404,7 +408,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
   display: grid;
   place-items: center;
 }
-.cooldown__ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.cooldown__ring svg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .cooldown__ring circle { fill: none; stroke-width: 6; }
 .cooldown__ring .track { stroke: var(--ring-track, rgba(128, 128, 128, .22)); }
 .cooldown__ring .bar {
@@ -461,6 +465,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 .meter span {
   position: absolute;
+  top: 0; right: auto; bottom: 0; left: 0;
   inset: 0 auto 0 0;
   width: var(--p, 0%);
   min-width: 14px;
@@ -471,6 +476,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 .meter span::after {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .6) 50%, transparent 70%);
   background-size: 200% 100%;
@@ -542,7 +548,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 .confirm__text { color: var(--ink-soft); font-weight: 700; font-size: .95rem; }
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .sheet__actions { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 6px; }
-.sheet__actions .btn { padding-inline: 1.1em; }
+.sheet__actions .btn { padding-left: 1.1em; padding-right: 1.1em; padding-inline: 1.1em; }
 
 /* ---------- широкий экран: арт слева, карточки справа ---------- */
 @media (min-width: 960px) {
@@ -551,7 +557,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
   .hero { position: sticky; top: 22px; }
   .give { padding: 24px 22px 22px; }
   .give__head .avatar, .mine .avatar { --size: 96px; }
-  .mine, .history { padding-inline: 22px; }
+  .mine, .history { padding-left: 22px; padding-right: 22px; padding-inline: 22px; }
 }
 
 @media (max-width: 430px) {
@@ -725,6 +731,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 /* круг показывает, что попадёт на аватарку; всё вокруг затемнено */
 .cropper__ring {
   position: absolute;
+  top: 3%; right: 3%; bottom: 3%; left: 3%;
   inset: 3%;
   border-radius: 50%;
   box-shadow: 0 0 0 2px #fff, 0 0 0 999px rgba(15, 12, 35, .55);
@@ -779,7 +786,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 .gal__head-actions .btn { white-space: nowrap; }
 @media (max-width: 420px) {
   .gal__head-actions { gap: 6px; }
-  .gal__head-actions .btn { padding-inline: 10px; font-size: .78rem; }
+  .gal__head-actions .btn { padding-left: 10px; padding-right: 10px; padding-inline: 10px; font-size: .78rem; }
 }
 .gal {
   display: grid;

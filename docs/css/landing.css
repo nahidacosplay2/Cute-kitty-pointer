@@ -8,13 +8,14 @@
   color: #2c2440;
   /* наклейки и искорки могут выглядывать за край — пусть не появляется прокрутка вбок */
   overflow-x: hidden;
+  overflow-x: hidden; /* фолбэк для старых WebView */
   overflow-x: clip;
 }
 
 /* фон: ночь слева, солнышко справа, между ними — мягкий косой шов */
-.landing-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.landing-bg { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .landing-bg__night,
-.landing-bg__day { position: absolute; inset: 0; }
+.landing-bg__day { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; }
 .landing-bg__night {
   background:
     radial-gradient(700px 520px at 12% 8%, rgba(42, 112, 255, .6), transparent 62%),
@@ -31,6 +32,7 @@
 .landing-bg__day::before {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   background-image: radial-gradient(rgba(255, 164, 20, .28) 3px, transparent 3.5px);
   background-size: 28px 28px;
@@ -43,6 +45,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   width: min(100% - 24px, 860px);
+  margin-left: auto; margin-right: auto; /* фолбэк для старых WebView */
   margin-inline: auto;
   padding: max(18px, env(safe-area-inset-top)) 0 calc(18px + env(safe-area-inset-bottom));
   /* колонка на весь экран: двери растягиваются на всё свободное место (см. .doors), остальное — по центру */
@@ -167,6 +170,7 @@
 .door--murk .door__art::after {
   content: '';
   position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0; /* фолбэк для старых WebView: inset не понимали до Chrome 87 */
   inset: 0;
   background:
     repeating-linear-gradient(180deg, rgba(0, 10, 50, 0) 0 3px, rgba(0, 10, 50, .1) 3px 4px),
@@ -253,6 +257,6 @@
 }
 /* невысокий широкий экран (ноутбук): заголовок в одну строку, чтобы дверям досталось больше места */
 @media (min-width: 720px) and (max-height: 900px) {
-  .landing__head { width: min(100%, 640px); padding-block: 18px 16px; }
+  .landing__head { width: min(100%, 640px); padding-top: 18px; padding-bottom: 16px; padding-block: 18px 16px; }
   .landing__head h1 { font-size: 3rem; white-space: nowrap; }
 }

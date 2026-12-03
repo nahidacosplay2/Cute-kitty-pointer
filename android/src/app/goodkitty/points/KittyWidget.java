@@ -21,15 +21,31 @@ final class KittyWidget {
 
     /** Перерисовать все виджеты приложения. Можно звать с любого потока. */
     static void update(Context context) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        if (manager == null) return;
-        ComponentName name = new ComponentName(context, KittyWidgetProvider.class);
-        int[] ids = manager.getAppWidgetIds(name);
-        if (ids == null || ids.length == 0) return;
-        manager.updateAppWidget(ids, build(context));
+        try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            if (manager == null) return;
+            ComponentName name = new ComponentName(context, KittyWidgetProvider.class);
+            int[] ids = manager.getAppWidgetIds(name);
+            if (ids == null || ids.length == 0) return;
+            manager.updateAppWidget(ids, build(context));
+        } catch (RuntimeException e) {
+            // Любая неожиданность (кривой снимок, сбой ресурсов) не должна оставлять launcher
+            // с навсегда мёртвым виджетом: пробуем показать хотя бы пустую заготовку макета.
+            try {
+                AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                ComponentName name = new ComponentName(context, KittyWidgetProvider.class);
+                int[] ids = manager == null ? null : manager.getAppWidgetIds(name);
+                if (manager != null && ids != null && ids.length > 0) {
+                    manager.updateAppWidget(ids, new RemoteViews(context.getPackageName(), R.layout.widget_kitty));
+                }
+            } catch (RuntimeException ignored) {
+                // совсем беда — молча пропускаем: следующий TICK попробует ещё раз
+            }
+        }
     }
 
-    private static RemoteViews build(Context context) {
+    /** package-private: self-тест в MainActivity надувает макет вживую, как это делает launcher. */
+    static RemoteViews build(Context context) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_kitty);
 
         String myName = null;

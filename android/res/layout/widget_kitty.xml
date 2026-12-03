@@ -31,10 +31,13 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <View
+        <!-- распорка двигает огонёк статуса вправо; у RemoteViews белый список классов,
+             и голого android.view.View в нём нет — поэтому распорка из TextView -->
+        <TextView
             android:layout_width="0dp"
             android:layout_height="1dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:text="" />
 
         <ImageView
             android:id="@+id/widget_dot"

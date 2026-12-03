@@ -72,6 +72,11 @@ public class MainActivity extends Activity {
         setContentView(web, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Self-тест сборки (его шлёт CI-эмулятор): надуваем макет виджета прямо в процессе,
+        // как это делает launcher. Сломанный res/layout сразу попадёт в лог и проверка упадёт.
+        // singleTask: повторный запуск приходит и в onCreate (холодный старт), и в onNewIntent.
+        maybeSelfTest(getIntent());
+
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -99,6 +104,40 @@ public class MainActivity extends Activity {
 
     /** Android 13+: спрашиваем разрешение на уведомления, когда сайт уже открылся. */
     private boolean permissionAsked;
+
+    /**
+     * Надуть RemoteViews виджета вживую (apply в пустой контейнер): ловим любую поломку
+     * макета или ресурсов до релиза. Результат пишем в logcat тегом KittySelfTest.
+     */
+    private void widgetSelfTest() {
+        try {
+            android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+            KittyWidget.build(this).apply(this, host);
+            android.util.Log.i("KittySelfTest", "WIDGET-INFLATE-OK child=" + host.getChildCount());
+        } catch (Throwable t) {
+            // одной строкой: класс и сообщение всей цепочки причин + верхние кадры —
+            // так аннотация CI сразу показывает, что именно отвалилось
+            StringBuilder sb = new StringBuilder("WIDGET-INFLATE-FAIL ");
+            for (Throwable x = t; x != null; x = x.getCause()) sb.append('[').append(x).append("] ");
+            StackTraceElement[] st = t.getStackTrace();
+            for (int i = 0; i < st.length && i < 6; i++) sb.append(" | ").append(st[i]);
+            android.util.Log.e("KittySelfTest", sb.toString());
+        }
+    }
+
+    /** Self-тест приходит action'ом app.goodkitty.points.SELFTEST — смотрим и тут, и в onNewIntent. */
+    private void maybeSelfTest(Intent intent) {
+        if (intent != null && "app.goodkitty.points.SELFTEST".equals(intent.getAction())) {
+            widgetSelfTest();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        maybeSelfTest(intent);
+    }
 
     private void askNotificationPermission() {
         if (permissionAsked || Build.VERSION.SDK_INT < 33) return;
