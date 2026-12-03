@@ -403,8 +403,9 @@ test('демо-хранилище умеет то же самое', async () => 
 // ---------------------------------------------------------------- мост в приложение для Android
 
 test('мост: без приложения вызовы молчат, с мостом — доходят', async () => {
-  const { appNotify, appState, hasAppBridge } = await import('../docs/js/bridge.js');
+  const { appBuzz, appNotify, appState, hasAppBridge } = await import('../docs/js/bridge.js');
   assert.equal(hasAppBridge(), false);
+  assert.equal(appBuzz(10), false, 'без приложения вибрацию брать некому');
   assert.doesNotThrow(() => {
     appNotify('plus', 'привет', 'текст');
     appState({ my: 1 });
@@ -414,23 +415,65 @@ test('мост: без приложения вызовы молчат, с мос
   globalThis.KittyBridge = {
     notify: (kind, title, text) => calls.push(['notify', kind, title, text]),
     state: (json) => calls.push(['state', json]),
+    buzz: (pattern) => calls.push(['buzz', pattern]),
   };
   try {
     assert.equal(hasAppBridge(), true);
     appNotify('online', 'кто-то в сети', 'загляни');
     appState({ my: 3, their: 4 });
+    assert.equal(appBuzz(10), true, 'приложение взяло вибрацию на себя');
+    appBuzz([12, 34, 12]);
     assert.deepEqual(calls, [
       ['notify', 'online', 'кто-то в сети', 'загляни'],
       ['state', '{"my":3,"their":4}'],
+      ['buzz', '10'],
+      ['buzz', '[12,34,12]'],
     ]);
     // мост, который кидается исключениями, не роняет страничку
-    globalThis.KittyBridge = { notify() { throw new Error('boom'); }, state() { throw new Error('boom'); } };
+    globalThis.KittyBridge = {
+      notify() { throw new Error('boom'); },
+      state() { throw new Error('boom'); },
+      buzz() { throw new Error('boom'); },
+    };
+    assert.equal(appBuzz(10), false, 'упавший мост отдаёт вибрацию обратно браузеру');
     assert.doesNotThrow(() => {
       appNotify('plus', 'x');
       appState({});
     });
   } finally {
     delete globalThis.KittyBridge;
+  }
+});
+
+test('вибрация: в приложении её даёт мост, а в браузере — navigator.vibrate', async () => {
+  const { buzz } = await import('../docs/js/ui/fx.js');
+  const calls = [];
+  globalThis.KittyBridge = { buzz: (pattern) => calls.push(pattern) };
+  try {
+    // WebView не умеет navigator.vibrate, поэтому внутри приложения зовём мост
+    buzz(10);
+    buzz([12, 34, 12]);
+    assert.deepEqual(calls, ['10', '[12,34,12]']);
+    globalThis.KittyBridge = { buzz() { throw new Error('boom'); } };
+    assert.doesNotThrow(() => buzz(10), 'упавший мост не роняет страничку');
+  } finally {
+    delete globalThis.KittyBridge;
+  }
+
+  // вне приложения — обычный способ браузера (на айфоне его просто нет, и это не ошибка)
+  const vib = [];
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let replaced = false;
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { vibrate: (p) => vib.push(p) }, configurable: true });
+    replaced = true;
+    buzz([8]);
+    assert.deepEqual(vib, [[8]], 'в браузере вибрация идёт через navigator.vibrate');
+  } catch {
+    // окружение не даёт подменить navigator — проверим хотя бы, что вызов не падает
+    assert.doesNotThrow(() => buzz([8]));
+  } finally {
+    if (replaced && saved) Object.defineProperty(globalThis, 'navigator', saved);
   }
 });
 
@@ -666,4 +709,22 @@ test('окошко с репликой отвечает на тап в обеи�
   assert.ok(/fxShapes: \['heart', 'paw', 'star5'\]/.test(app + readFileSync(new URL('../docs/js/config.js', import.meta.url), 'utf8')), 'у Ибуки летят сердечки и лапки');
   assert.ok(/cheer\(state/.test(app), 'подарок, приход напарника и новое звание радуют окошко');
   assert.ok((app.match(/cheer\(state/g) || []).length >= 4, 'радость на все главные события');
+});
+
+test('приложение для Android отдаёт сайту вибрацию и узнаваемый рисунок уведомлений', () => {
+  const bridge = readFileSync(new URL('../android/src/app/goodkitty/points/KittyBridge.java', import.meta.url), 'utf8');
+  const notify = readFileSync(new URL('../android/src/app/goodkitty/points/KittyNotify.java', import.meta.url), 'utf8');
+  const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
+  const fx = readFileSync(new URL('../docs/js/ui/fx.js', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+
+  assert.ok(/@JavascriptInterface\s+public void buzz\(String pattern\)/.test(bridge), 'у моста есть метод buzz');
+  assert.ok(bridge.includes('hasVibrator()'), 'без мотора приложение молчит, а не падает');
+  assert.ok(bridge.includes('VibrationEffect.createWaveform'), 'на свежем Android вибрация через VibrationEffect');
+  assert.ok(bridge.includes('MAX_STEPS') && bridge.includes('MAX_STEP_MS'), 'узор вибрации ограничен — мусор не пройдёт');
+  assert.ok(bridge.includes('catch (RuntimeException'), 'сбой вибрации не роняет приложение');
+  assert.ok(manifest.includes('android.permission.VIBRATE'), 'разрешение на вибрацию объявлено');
+  assert.ok(notify.includes('setVibrationPattern'), 'у уведомлений свой рисунок');
+  assert.ok(/if \(appBuzz\(pattern\)\) return;/.test(fx), 'сайт сначала просит вибрацию у приложения');
+  assert.ok(smoke.includes("grep -aq 'buzz'"), 'проверка на эмуляторе смотрит, что метод попал в сборку');
 });

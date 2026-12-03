@@ -19,6 +19,24 @@ export function appNotify(kind, title, text = '') {
   } catch { /* приложение закрылось — ну и ладно */ }
 }
 
+/**
+ * Короткий вибро-отклик: тап по облачку с репликой, смена картинки, радость от подарка.
+ * В WebView нет navigator.vibrate, поэтому внутри приложения вибрацию просим через мост.
+ * @param pattern миллисекунды: число (10) или узор «пауза-вибрация-…» ([12, 34, 12])
+ * @returns true, если вибрацию взяло на себя приложение
+ */
+export function appBuzz(pattern) {
+  const buzz = bridge()?.buzz;
+  if (typeof buzz !== 'function') return false;
+  try {
+    // JSON.stringify годится и для числа, и для массива — приложение разбирает оба случая
+    buzz(JSON.stringify(pattern));
+    return true;
+  } catch {
+    return false; // приложение закрылось — ну и ладно
+  }
+}
+
 /** Снимок для виджета: приложение сохранит его и перерисует виджет. */
 export function appState(snapshot) {
   const state = bridge()?.state;

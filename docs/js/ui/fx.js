@@ -1,5 +1,6 @@
 // Красота: мерцающий фон, салют из звёздочек, летающие наклейки, звуки.
 
+import { appBuzz } from '../bridge.js';
 import { reducedMotion } from './dom.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -207,6 +208,9 @@ export const sound = {
 };
 
 export function buzz(pattern) {
+  // Внутри приложения для Android вибрацию даёт мост: WebView не умеет navigator.vibrate,
+  // а отклик на тап пальцем — половина того, ради чего окошко «оживало».
+  if (appBuzz(pattern)) return;
   try { navigator.vibrate?.(pattern); } catch { /* не на всех устройствах */ }
 }
 
