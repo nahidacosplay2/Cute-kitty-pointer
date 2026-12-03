@@ -1033,6 +1033,8 @@ export const T = {
   galUnmute: 'Вернуть в разговор',
   galPin: 'Показать сейчас',
   galRemove: 'Удалить картинку',
+  galConfirmRemove: 'Точно удалить?',
+  linesConfirmRemove: 'Точно?',
   galUnsend: 'Забрать подарок обратно',
   galGiftDelete: 'Удалить подарок',
   galPinned: 'Эта картинка теперь в окошке!',

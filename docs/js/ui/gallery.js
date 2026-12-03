@@ -37,7 +37,7 @@ export function gallerySheet({ on, picBytes }) {
 
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
   closeBtn.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => leaveSubview());
+  dialog.addEventListener('close', () => { leaveSubview(); disarm(); });
 
   const grid = h('div', { class: 'gal' });
   const note = h('p', { class: 'settings__note' });
@@ -131,83 +131,244 @@ export function gallerySheet({ on, picBytes }) {
   }
 
   // ------------------------------------------------------------ сетка картинок
+  /**
+   * Карточки обновляются поштучно, а не пересоздаются целиком. Иначе на каждый клик
+   * сетка мигает (картинки появляются заново), прокрутка прыгает, а «взведённая»
+   * корзинка сбрасывается любой фоновой синхронизацией.
+   */
+  const cards = new Map();      // id → { el, item, img, pin, star, badge, tools, fav, mute, del }
+  const busy = new Set();       // id: действие сохраняется — кнопки этой карточки пока заняты
+  const optimistic = new Map(); // id → { fav?, muted? }: уже показали, но ещё не сохранили
+  const pending = new Set();    // id: картинку убрали с экрана и ждут ответа хранилища
+  let armed = null;             // { id, until } — корзинка «взведена», ждёт второго клика
+  let armTimer = 0;
   let shown = null;
+
   function render() {
     const signature = JSON.stringify([
       model.items.map((it) => [it.id, it.kind, it.muted, Boolean(it.fav)]),
       model.pinned, model.canSend, model.canAdd, model.canDrop, model.dropped,
+      [...busy].sort(), [...optimistic.keys()].sort(), armed?.id ?? null,
     ]);
     if (signature === shown) return;
     shown = signature;
     restore.hidden = !model.dropped;
-    clear(grid);
-    for (const item of model.items) grid.append(itemCard(item));
-    grid.hidden = model.items.length === 0;
-    note.textContent = model.items.length
-      ? (model.partner ? T.galNote(model.partner) : '')
-      : T.galEmpty;
+
+    const alive = new Set(model.items.map((it) => it.id));
+    for (const id of [...pending]) if (!alive.has(id)) pending.delete(id); // хранилище подтвердило
+    for (const [id, entry] of [...cards]) {
+      if (!alive.has(id) || pending.has(id)) { entry.el.remove(); cards.delete(id); }
+    }
+    if (armed && !cards.has(armed.id)) disarm();
+
+    const want = [];
+    for (const item of model.items) {
+      if (pending.has(item.id)) continue;
+      let entry = cards.get(item.id);
+      if (!entry) {
+        entry = makeCard(item);
+        cards.set(item.id, entry);
+      }
+      syncCard(entry, item);
+      want.push(entry.el);
+    }
+    for (const el of [...grid.children]) if (!want.includes(el)) el.remove();
+    want.forEach((el, i) => { if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] ?? null); });
+    grid.hidden = want.length === 0;
+    note.textContent = model.items.length ? (model.partner ? T.galNote(model.partner) : '') : T.galEmpty;
     lead.textContent = model.partner ? T.galLead(model.partner) : '';
   }
 
-  function itemCard(item) {
-    const img = h('img', { alt: '', draggable: 'false', decoding: 'async' });
-    item.load().then((url) => { img.src = url; }, () => img.classList.add('is-broken'));
+  function disarm() {
+    if (armTimer) clearTimeout(armTimer);
+    armTimer = 0;
+    armed = null;
+  }
 
+  /**
+   * Первый клик по корзинке — «точно удалить?». Состояние живёт здесь, а не в кнопке,
+   * поэтому обновление из-за напарника или поллинга его не сбрасывает.
+   */
+  function arm(id) {
+    disarm();
+    armed = { id, until: Date.now() + ARM_MS };
+    armTimer = setTimeout(() => { disarm(); shown = null; render(); }, ARM_MS);
+  }
+
+  /** Показываем изменение сразу, потом сохраняем; если хранилище отказало — возвращаем как было. */
+  async function flip(id, key, next, action) {
+    if (busy.has(id)) return;
+    const item = model.items.find((it) => it.id === id);
+    if (!item) return;
+    const prev = item[key];
+    item[key] = next;
+    optimistic.set(id, { ...(optimistic.get(id) ?? {}), [key]: next });
+    busy.add(id);
+    shown = null;
+    render();
+    let ok = true;
+    try {
+      ok = await action(id, next);
+    } catch {
+      ok = false; // обработчик сам расскажет, что случилось; на экране возвращаем как было
+    } finally {
+      busy.delete(id);
+      optimistic.delete(id);
+    }
+    if (ok === false) {
+      const live = model.items.find((it) => it.id === id);
+      if (live) live[key] = prev;
+    }
+    shown = null;
+    render();
+  }
+
+  /** Убирает картинку с экрана сразу, не дожидаясь ответа; при отказе она возвращается. */
+  async function remove(item) {
+    if (busy.has(item.id)) return;
+    const act = item.kind === 'sent' ? on.removeSent
+      : item.kind === 'gift' ? on.removeGift
+        : item.kind === 'builtin' ? on.dropBuiltin
+          : on.removeMine;
+    busy.add(item.id);
+    pending.add(item.id);
+    disarm();
+    shown = null;
+    render();
+    let ok = true;
+    try {
+      ok = await act(item.id);
+    } catch {
+      ok = false; // не вышло — картинка вернётся на место
+    } finally {
+      busy.delete(item.id);
+    }
+    if (ok === false) pending.delete(item.id);
+    shown = null;
+    render();
+  }
+
+  /** Картинка грузится один раз на карточку и больше не пересоздаётся. */
+  function loadInto(entry) {
+    entry.loading = true;
+    Promise.resolve()
+      .then(() => entry.item.load())
+      .then((url) => {
+        entry.loading = false;
+        entry.img.src = url;
+        entry.img.classList.remove('is-broken');
+      }, () => {
+        entry.loading = false;
+        entry.img.classList.add('is-broken');
+      });
+  }
+
+  function makeCard(item) {
+    const img = h('img', { alt: '', draggable: 'false', decoding: 'async' });
     // отправленные картинки в моём окошке не живут — их только разглядывать и забирать
     const pinnable = item.kind !== 'sent';
-    const pin = pinnable
-      ? h('button', {
-        class: `gal__thumb${model.pinned === item.id ? ' is-pinned' : ''}`, type: 'button',
-        title: T.galPin, 'aria-label': T.galPin,
-      }, img, model.pinned === item.id ? svg(ICONS.star, 'gal__star') : null)
+    const entry = { item, img, star: null, muteIcon: null, loading: false };
+
+    entry.pin = pinnable
+      ? h('button', { class: 'gal__thumb', type: 'button', title: T.galPin, 'aria-label': T.galPin }, img)
       : h('span', { class: 'gal__thumb' }, img);
-    if (pinnable) pin.addEventListener('click', () => on.pin(item.id));
-
-    const badge = h('span', { class: `gal__badge gal__badge--${item.kind}` }, badgeText(item));
-
-    const tools = h('div', { class: 'gal__tools' });
-    if (item.kind !== 'sent') {
-      // сердечко: картинка из избранного крутится в окошке чаще (звёздочка уже значит «сейчас в окошке»)
-      const fav = h('button', {
-        class: `icon-btn gal__fav${item.fav ? ' is-on' : ''}`, type: 'button',
-        'aria-pressed': String(Boolean(item.fav)),
-        title: item.fav ? T.galUnfav : T.galFav, 'aria-label': item.fav ? T.galUnfav : T.galFav,
-      }, svg(ICONS.heart));
-      fav.addEventListener('click', () => on.fav(item.id, !item.fav));
-      tools.append(fav);
-      const mute = h('button', {
-        class: 'icon-btn gal__mute', type: 'button',
-        'aria-pressed': String(Boolean(item.muted)),
-        title: item.muted ? T.galUnmute : T.galMute, 'aria-label': item.muted ? T.galUnmute : T.galMute,
-      }, svg(item.muted ? ICONS.eyeOff : ICONS.eye));
-      mute.addEventListener('click', () => on.toggle(item.id, !item.muted));
-      tools.append(mute);
-    }
-    // удалить можно всё; встроенные — только если в окошке останется достаточно картинок
-    if (item.kind !== 'builtin' || model.canDrop) {
-      const label = item.kind === 'sent' ? T.galUnsend
-        : item.kind === 'gift' ? T.galGiftDelete
-        : item.kind === 'builtin' ? T.galDropBuiltin
-        : T.galRemove;
-      const del = h('button', { class: 'icon-btn gal__del', type: 'button', title: label, 'aria-label': label }, svg(ICONS.trash));
-      let armed = 0;
-      del.addEventListener('click', () => {
-        // первый клик — «точно?», второй (пока корзинка «взведена») — удаляем
-        if (Date.now() > armed) {
-          armed = Date.now() + ARM_MS;
-          del.classList.add('is-armed');
-          setTimeout(() => del.classList.remove('is-armed'), ARM_MS);
-          return;
-        }
-        if (item.kind === 'sent') on.removeSent(item.id);
-        else if (item.kind === 'gift') on.removeGift(item.id);
-        else if (item.kind === 'builtin') on.dropBuiltin(item.id);
-        else on.removeMine(item.id);
+    if (pinnable) {
+      entry.pin.addEventListener('click', () => {
+        if (busy.has(entry.item.id)) return;
+        on.pin(entry.item.id);
       });
-      tools.append(del);
     }
 
-    return h('div', { class: `gal__card${item.muted ? ' is-muted' : ''}`, 'data-kind': item.kind }, pin, badge, tools);
+    entry.badge = h('span', { class: `gal__badge gal__badge--${item.kind}` });
+    entry.tools = h('div', { class: 'gal__tools' });
+
+    if (item.kind !== 'sent') {
+      // сердечко: избранная картинка выпадает в окошке чаще
+      entry.fav = h('button', { class: 'icon-btn gal__fav', type: 'button' }, svg(ICONS.heart));
+      entry.fav.addEventListener('click', () => flip(entry.item.id, 'fav', !entry.item.fav, on.fav));
+      // глазик: убрать из разговора, не удаляя
+      entry.mute = h('button', { class: 'icon-btn gal__mute', type: 'button' });
+      entry.mute.addEventListener('click', () => flip(entry.item.id, 'muted', !entry.item.muted, on.toggle));
+      entry.tools.append(entry.fav, entry.mute);
+    }
+
+    entry.del = h('button', { class: 'icon-btn gal__del', type: 'button' }, svg(ICONS.trash));
+    entry.del.addEventListener('click', () => {
+      const it = entry.item;
+      if (busy.has(it.id)) return;
+      if (armed?.id === it.id && Date.now() <= armed.until) remove(it);
+      else { arm(it.id); shown = null; render(); }
+    });
+    entry.tools.append(entry.del);
+
+    entry.el = h('div', {
+      class: 'gal__card', 'data-kind': item.kind, 'data-id': item.id,
+    }, entry.pin, entry.badge, entry.tools);
+    loadInto(entry);
+    return entry;
+  }
+
+  /** Обновляет уже созданную карточку на месте — без пересоздания картинки. */
+  function syncCard(entry, item) {
+    entry.item = item;
+    const isArmed = armed?.id === item.id;
+    const isBusy = busy.has(item.id);
+    if (entry.img.classList.contains('is-broken') && !entry.loading) loadInto(entry);
+
+    entry.el.classList.toggle('is-muted', Boolean(item.muted));
+    entry.el.classList.toggle('is-busy', isBusy);
+
+    if (entry.pin.tagName === 'BUTTON') {
+      const pinned = model.pinned === item.id;
+      entry.pin.classList.toggle('is-pinned', pinned);
+      if (pinned && !entry.star) {
+        entry.star = svg(ICONS.star, 'gal__star');
+        entry.pin.append(entry.star);
+      } else if (!pinned && entry.star) {
+        entry.star.remove();
+        entry.star = null;
+      }
+    }
+
+    // пока корзинка взведена, подпись объясняет второй клик
+    entry.badge.textContent = isArmed ? T.galConfirmRemove : badgeText(item);
+    entry.badge.classList.toggle('is-armed', isArmed);
+
+    if (entry.fav) {
+      const yes = Boolean(item.fav);
+      entry.fav.classList.toggle('is-on', yes);
+      entry.fav.setAttribute('aria-pressed', String(yes));
+      const label = yes ? T.galUnfav : T.galFav;
+      entry.fav.title = label;
+      entry.fav.setAttribute('aria-label', label);
+    }
+    if (entry.mute) {
+      const off = Boolean(item.muted);
+      entry.mute.setAttribute('aria-pressed', String(off));
+      const label = off ? T.galUnmute : T.galMute;
+      entry.mute.title = label;
+      entry.mute.setAttribute('aria-label', label);
+      const icon = off ? ICONS.eyeOff : ICONS.eye;
+      if (entry.muteIcon !== icon) {
+        entry.muteIcon = icon;
+        clear(entry.mute).append(svg(icon));
+      }
+    }
+    // встроенную картинку можно удалить, только пока в окошке останется минимум пять
+    const canDel = item.kind !== 'builtin' || model.canDrop;
+    if (canDel && entry.del.parentNode !== entry.tools) entry.tools.append(entry.del);
+    if (!canDel && entry.del.parentNode) entry.del.remove();
+    if (canDel) {
+      const label = isArmed ? T.galConfirmRemove
+        : item.kind === 'sent' ? T.galUnsend
+          : item.kind === 'gift' ? T.galGiftDelete
+            : item.kind === 'builtin' ? T.galDropBuiltin
+              : T.galRemove;
+      entry.del.title = label;
+      entry.del.setAttribute('aria-label', label);
+      entry.del.classList.toggle('is-armed', isArmed);
+    }
+    for (const b of [entry.fav, entry.mute, entry.del]) if (b) b.disabled = isBusy;
   }
 
   function badgeText(item) {
@@ -225,6 +386,13 @@ export function gallerySheet({ on, picBytes }) {
     /** next: { items: [{ id, kind, pic?, when?, load(), muted }], pinned, canSend, partner, mode } */
     update(next) {
       model = { ...model, ...next };
+      // пока действие сохраняется, чужое обновление не откатывает показанное на экране
+      if (optimistic.size && Array.isArray(model.items)) {
+        for (const item of model.items) {
+          const patch = optimistic.get(item.id);
+          if (patch) Object.assign(item, patch);
+        }
+      }
       if (dialog.open) render();
     },
 

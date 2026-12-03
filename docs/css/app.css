@@ -781,7 +781,7 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 .gal {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 12px;
   padding-top: 6px;
 }
@@ -826,10 +826,13 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 .gal__badge--gift { color: var(--ok-ink, #159a6c); }
 .gal__badge--sent { color: var(--pri); }
-/* три инструмента (звёздочка, глазик, корзинка) должны влезать в самую узкую карточку — 118px */
-.gal__tools { display: flex; flex-wrap: wrap; gap: 4px; }
-.gal__tools .icon-btn { width: 34px; height: 34px; border-radius: 12px; }
-.gal__tools .icon-btn svg { width: 18px; height: 18px; }
+/* три инструмента (сердечко, глазик, корзинка) — крупные, чтобы попадать пальцем */
+.gal__tools { display: flex; flex-wrap: wrap; gap: 5px; }
+.gal__tools .icon-btn { width: 40px; height: 40px; border-radius: 14px; }
+.gal__tools .icon-btn svg { width: 20px; height: 20px; }
+.gal__tools .icon-btn:disabled { opacity: .5; cursor: progress; }
+/* пока сохранение идёт, карточка слегка гаснет — клики по ней не принимаются */
+.gal__card.is-busy .gal__thumb { opacity: .7; }
 .gal__mute[aria-pressed='true'] { color: var(--ink-faint); }
 .gal__del.is-armed { background: var(--bad); color: #fff; animation: wobble .4s ease; }
 
@@ -912,11 +915,16 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
   text-transform: uppercase;
   color: var(--ink-faint);
 }
-.line__tools { display: flex; flex: none; gap: 4px; }
-.line__tools .icon-btn { width: 34px; height: 34px; border-radius: 12px; }
-.line__tools .icon-btn svg { width: 17px; height: 17px; }
+.line__tools { display: flex; flex: none; gap: 5px; }
+/* целики под палец — как в галерее */
+.line__tools .icon-btn { width: 40px; height: 40px; border-radius: 14px; }
+.line__tools .icon-btn svg { width: 18px; height: 18px; }
+.line__tools .icon-btn:disabled { opacity: .5; cursor: progress; }
 .line__mute[aria-pressed='true'] { color: var(--ink-faint); }
 .line__del.is-armed { background: var(--bad); color: #fff; animation: wobble .4s ease; }
+/* «Точно?» вместо метки случая жизни: подтверждение видно и на узком экране,
+   где сама метка спрятана (правило ниже в @media имеет меньший вес) */
+.line__ev.is-armed { display: inline; color: var(--bad); }
 .line.is-muted .line__text { opacity: .45; text-decoration: line-through; }
 .line[data-kind='gift'] .line__say { box-shadow: inset 0 0 0 2px var(--pri); }
 @media (max-width: 420px) {
@@ -1017,10 +1025,21 @@ h1, h2, .display { font-family: var(--font-display); font-weight: 700; line-heig
 }
 
 /* ---------- избранное в галерее ---------- */
-/* сердечко: включённое горит и залито цветом, выключенное — тихое, чтобы не шуметь */
-.gal__fav { color: var(--ink-faint); }
-.gal__fav svg { fill: none; }
-.gal__fav.is-on { color: #ffb216; background: rgba(255, 178, 22, .16); }
-.gal__fav.is-on svg { fill: currentColor; }
-.gal__fav:hover { color: #ffb216; }
+/* иконка сердечка залитая (fill), поэтому выключенное состояние рисуем обводкой:
+   без stroke кнопка выглядела бы пустой. Включённое — залитое и с подпрыгиванием. */
+.gal__fav { color: var(--ink-soft, var(--ink-faint)); }
+.gal__fav svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+.gal__fav:hover { color: #ff5f8f; background: rgba(255, 95, 143, .12); }
+.gal__fav.is-on { color: #ff5f8f; background: rgba(255, 95, 143, .16); }
+.gal__fav.is-on svg { fill: currentColor; stroke: none; animation: heartPop .34s var(--spring, ease-out); }
+@keyframes heartPop {
+  0% { transform: scale(.55); }
+  60% { transform: scale(1.28); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gal__fav.is-on svg { animation: none; }
+}
+/* подпись карточки, пока корзинка «взведена»: объясняет, зачем второй клик */
+.gal__badge.is-armed { color: var(--bad); font-weight: 700; }
 .gal__restore { align-self: start; margin-bottom: 2px; }

@@ -30,6 +30,11 @@ export function linesSheet({ on }) {
   const limit = { ...PAGE };   // раскрытые «показать ещё» разделы и группы
   let builtinFilter = null;    // какой случай жизни показывать из встроенных (null — все)
   let rendered = null;
+  const busy = new Set();       // id: изменение сохраняется — кнопки этой строки пока заняты
+  const optimistic = new Map(); // id → { muted }: уже показали, но ещё не сохранили
+  const pending = new Set();    // id: строку убрали с экрана и ждут ответа хранилища
+  let armed = null;             // { id, until } — корзинка «взведена», ждёт второго клика
+  let armTimer = 0;
 
   const body = h('div', { class: 'settings__body' });
   const title = h('h2', { class: 'settings__title', id: 'lines-title' }, T.linesTitle);
@@ -40,6 +45,8 @@ export function linesSheet({ on }) {
   const dialog = h('dialog', { class: 'sheet settings sheet--lines', 'aria-labelledby': 'lines-title' }, card);
 
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+  // закрыли панель — «взвод» корзинки гаснет, чтобы не ждать второго клика через минуту
+  dialog.addEventListener('close', () => disarm());
   closeBtn.addEventListener('click', () => dialog.close());
 
   // -------------------------------------------------- сочиняем фразу
@@ -127,6 +134,74 @@ export function linesSheet({ on }) {
     count.textContent = `${T.linesCount(model.mine, LINE_LIMIT)} · ${T.galBadgeSent(model.partner)}: ${model.sent}/${SENT_LINE_LIMIT}`;
   }
 
+  function disarm() {
+    if (armTimer) clearTimeout(armTimer);
+    armTimer = 0;
+    armed = null;
+  }
+
+  /**
+   * Первый клик по корзинке — «точно?». Состояние принадлежит листу, поэтому обновление
+   * из-за напарника или поллинга его не сбрасывает (иначе второй клик снова «взводил»).
+   */
+  function arm(id) {
+    disarm();
+    armed = { id, until: Date.now() + ARM_MS };
+    armTimer = setTimeout(() => { disarm(); rendered = null; render(); }, ARM_MS);
+  }
+
+  /** Спрятать/вернуть фразу: показываем сразу, сохраняем следом; при отказе — как было. */
+  async function flip(id, next) {
+    if (busy.has(id)) return;
+    const item = model.items.find((it) => it.id === id);
+    if (!item) return;
+    const prev = item.muted;
+    item.muted = next;
+    optimistic.set(id, { ...(optimistic.get(id) ?? {}), muted: next });
+    busy.add(id);
+    rendered = null;
+    render();
+    let ok = true;
+    try {
+      ok = await on.toggle(id, next);
+    } catch {
+      ok = false;
+    } finally {
+      busy.delete(id);
+      optimistic.delete(id);
+    }
+    if (ok === false) {
+      const live = model.items.find((it) => it.id === id);
+      if (live) live.muted = prev;
+    }
+    rendered = null;
+    render();
+  }
+
+  /** Строка уезжает с экрана сразу, не дожидаясь хранилища; при отказе возвращается. */
+  async function removeLine(item) {
+    if (busy.has(item.id)) return;
+    const act = item.kind === 'sent' ? on.removeSent
+      : item.kind === 'gift' ? on.removeGift
+        : on.removeMine;
+    busy.add(item.id);
+    pending.add(item.id);
+    disarm();
+    rendered = null;
+    render();
+    let ok = true;
+    try {
+      ok = await act(item.id);
+    } catch {
+      ok = false;
+    } finally {
+      busy.delete(item.id);
+    }
+    if (ok === false) pending.delete(item.id);
+    rendered = null;
+    render();
+  }
+
   // -------------------------------------------------- строки и разделы
   function sectionTitle(kind) {
     if (kind === 'gift') return T.linesGifts(model.partner);
@@ -138,14 +213,24 @@ export function linesSheet({ on }) {
 
   function row(item) {
     const label = T.lineEvents[evOf(item)] ?? T.lineEvents.idle;
+    const ev = h('span', { class: 'line__ev' }, label);
     // отправленные фразы живут в окошке напарника — у себя их можно только забрать
     const sayable = item.kind !== 'sent';
     const say = sayable
       ? h('button', { class: 'line__say', type: 'button', title: T.linesSay },
-        h('span', { class: 'line__text' }, item.text), h('span', { class: 'line__ev' }, label))
+        h('span', { class: 'line__text' }, item.text), ev)
       : h('div', { class: 'line__say is-static' },
-        h('span', { class: 'line__text' }, item.text), h('span', { class: 'line__ev' }, label));
+        h('span', { class: 'line__text' }, item.text), ev);
     if (sayable) say.addEventListener('click', () => on.say(item));
+
+    const isArmed = armed?.id === item.id;
+    const isBusy = busy.has(item.id);
+    // пока корзинка взведена, метка случая жизни превращается в вопрос — подтверждение видно
+    // и на узком экране, где подпись случая жизни обычно спрятана
+    if (isArmed) {
+      ev.classList.add('is-armed');
+      ev.textContent = T.linesConfirmRemove;
+    }
 
     const tools = h('div', { class: 'line__tools' });
     if (item.kind !== 'sent') {
@@ -153,24 +238,24 @@ export function linesSheet({ on }) {
         class: 'icon-btn line__mute', type: 'button', 'aria-pressed': String(Boolean(item.muted)),
         title: item.muted ? T.galUnmute : T.galMute, 'aria-label': item.muted ? T.galUnmute : T.galMute,
       }, svg(item.muted ? ICONS.eyeOff : ICONS.eye));
-      mute.addEventListener('click', () => on.toggle(item.id, !item.muted));
+      mute.disabled = isBusy;
+      mute.addEventListener('click', () => flip(item.id, !item.muted));
       tools.append(mute);
     }
     if (item.kind !== 'builtin') {
-      const label2 = item.kind === 'sent' ? T.linesUnsend : item.kind === 'gift' ? T.linesGiftDelete : T.linesRemove;
-      const del = h('button', { class: 'icon-btn line__del', type: 'button', title: label2, 'aria-label': label2 }, svg(ICONS.trash));
-      let armed = 0;
+      const label2 = isArmed ? T.linesConfirmRemove
+        : item.kind === 'sent' ? T.linesUnsend
+          : item.kind === 'gift' ? T.linesGiftDelete
+            : T.linesRemove;
+      const del = h('button', {
+        class: `icon-btn line__del${isArmed ? ' is-armed' : ''}`, type: 'button', title: label2, 'aria-label': label2,
+      }, svg(ICONS.trash));
+      del.disabled = isBusy;
       del.addEventListener('click', () => {
-        // первый клик «взводит» корзинку, второй — удаляет (чтобы не стереть случайно)
-        if (Date.now() > armed) {
-          armed = Date.now() + ARM_MS;
-          del.classList.add('is-armed');
-          setTimeout(() => del.classList.remove('is-armed'), ARM_MS);
-          return;
-        }
-        if (item.kind === 'sent') on.removeSent(item.id);
-        else if (item.kind === 'gift') on.removeGift(item.id);
-        else on.removeMine(item.id);
+        if (busy.has(item.id)) return;
+        // первый клик «взводит» корзинку, второй (пока взведена) — удаляет
+        if (armed?.id === item.id && Date.now() <= armed.until) removeLine(item);
+        else { arm(item.id); rendered = null; render(); }
       });
       tools.append(del);
     }
@@ -250,22 +335,27 @@ export function linesSheet({ on }) {
   }
 
   function render() {
+    const alive = new Set(model.items.map((it) => it.id));
+    for (const id of [...pending]) if (!alive.has(id)) pending.delete(id); // хранилище подтвердило
+    const items = model.items.filter((it) => !pending.has(it.id));
     // подпись дешёвая: встроенных реплик сотни, перечисляем только личное и спрятанное
     const signature = JSON.stringify([
-      model.items.length,
-      model.items.filter((it) => it.kind !== 'builtin').map((it) => [it.id, it.kind]),
-      model.items.filter((it) => it.muted).map((it) => it.id),
+      items.length,
+      items.filter((it) => it.kind !== 'builtin').map((it) => [it.id, it.kind]),
+      items.filter((it) => it.muted).map((it) => it.id),
       limit, builtinFilter, model.partner, model.canAdd, model.canSend,
+      model.mine, model.sent, // счётчики под заголовком должны обновляться и сами
+      [...busy].sort(), [...optimistic.keys()].sort(), [...pending].sort(), armed?.id ?? null,
     ]);
     if (signature === rendered) return;
     rendered = signature;
     clear(list);
     for (const kind of SECTIONS) {
-      const items = model.items.filter((it) => it.kind === kind);
-      if (!items.length && kind === 'sent') continue;
-      list.append(section(kind, items));
+      const rowsOfKind = items.filter((it) => it.kind === kind);
+      if (!rowsOfKind.length && kind === 'sent') continue;
+      list.append(section(kind, rowsOfKind));
     }
-    const builtins = model.items.filter((it) => it.kind === 'builtin');
+    const builtins = items.filter((it) => it.kind === 'builtin');
     if (builtins.length) list.append(builtinSection(builtins));
     updateCount();
   }
@@ -281,6 +371,13 @@ export function linesSheet({ on }) {
     /** next: { items: [{ id, kind: 'gift'|'mine'|'sent'|'builtin', ev, text, muted }], partner, canAdd, canSend, mine, sent } */
     update(next) {
       model = { ...model, ...next };
+      // пока изменение сохраняется, чужое обновление не откатывает показанное на экране
+      if (optimistic.size && Array.isArray(model.items)) {
+        for (const item of model.items) {
+          const patch = optimistic.get(item.id);
+          if (patch) Object.assign(item, patch);
+        }
+      }
       if (dialog.open) render();
     },
 
