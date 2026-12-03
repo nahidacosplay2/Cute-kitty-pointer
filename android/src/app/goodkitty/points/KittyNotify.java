@@ -49,6 +49,10 @@ final class KittyNotify {
                     CHANNEL, context.getString(R.string.notify_channel), NotificationManager.IMPORTANCE_DEFAULT);
             channel.setDescription(context.getString(R.string.notify_channel_text));
             channel.enableVibration(true);
+            // «мяу»: два коротких толчка — уведомления котиков узнаваемы на ощупь
+            channel.setVibrationPattern(new long[] { 0, 90, 70, 90 });
+            channel.enableLights(true);
+            channel.setLightColor(Color.rgb(99, 230, 255));
             manager.createNotificationChannel(channel);
         }
 

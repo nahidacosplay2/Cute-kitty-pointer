@@ -55,6 +55,15 @@ adb shell am broadcast -a app.goodkitty.points.STATE -n "$PKG/.KittyWidgetProvid
   && note "broadcast" "ACTION_STATE доставлен приёмнику" \
   || bad "broadcast" "$(oneline < widget.log)"
 
+# вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
+# Проверяем, что метод действительно попал в код приложения — иначе отклик будет немым.
+# (На эмуляторе мотора обычно нет, поэтому проверить сам толчок нельзя — смотрим в classes.dex.)
+if unzip -p "$APK" classes.dex 2>/dev/null | grep -aq 'buzz'; then
+  note "вибрация" "KittyBridge.buzz в коде приложения: отклик на тап будет ощутимым"
+else
+  bad "вибрация" "в classes.dex нет метода buzz — вибрация в приложении работать не будет"
+fi
+
 if [ -n "$loaded" ]; then
   note "итог" "${window} · сайт загрузился%0A${webview}%0Aжурнал приложения:%0A${journal}"
 else
