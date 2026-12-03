@@ -782,8 +782,16 @@ test('виджет загорается огоньком «там новое», 
 
 test('раунд 12: виджет не падает, а страница центрирована и на старых WebView', () => {
   const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../android/res/layout/widget_kitty.xml', import.meta.url), 'utf8');
   const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
   const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+
+  // RemoteViews надувает только классы из белого списка: голый <View> роняет виджет
+  // на домашнем экране («не удаётся загрузить виджет») — в макете его быть не должно
+  assert.ok(!/<View[\s>]/.test(layout), 'в макете виджета нет голого View');
+  for (const tag of layout.match(/<([A-Z][A-Za-z.]*)/g) || []) {
+    assert.ok(['<LinearLayout', '<TextView', '<ImageView'].includes(tag), 'в макете только классы из белого списка: ' + tag);
+  }
   const appCss = readFileSync(new URL('../docs/css/app.css', import.meta.url), 'utf8');
   const landing = readFileSync(new URL('../docs/css/landing.css', import.meta.url), 'utf8');
   const murk = readFileSync(new URL('../docs/css/theme-murk.css', import.meta.url), 'utf8');
