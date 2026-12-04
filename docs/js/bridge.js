@@ -1,6 +1,12 @@
 // Мост в приложение для Android: сайт рассказывает ему о событиях (милые уведомления)
 // и присылает снимок состояния для виджета на домашнем экране (очки, статус, таймер).
 // Вне приложения моста нет (window.KittyBridge не существует) — все вызовы просто молчат.
+//
+// ВАЖНО: методы моста зовём только как члены самого объекта — `KittyBridge.state(...)`,
+// а не через `const state = KittyBridge.state; state(...)`. Android привязывает вызов к объекту,
+// и «оторванный» метод падает с «Java bridge method can't be invoked on a non-injected object».
+// Именно на этом молчали и уведомления, и виджет: вызовы лежали в try/catch, и всё выглядело
+// как «сайт ничего не присылает». Сторож — тест «мост зовётся как член объекта».
 
 // Номер «договора» с приложением: 2 — сайт умеет подсказывать, какой экран открыт (appScreen).
 // По нему сборка приложения понимает, отданная страничка уже новая или ещё с прошлого релиза.
@@ -16,10 +22,10 @@ export const hasAppBridge = () => bridge()?.notify !== undefined;
  * @param kind  'plus' | 'minus' | 'online' | 'ready' | 'hello' — по нему приложение красит огонёк
  */
 export function appNotify(kind, title, text = '') {
-  const notify = bridge()?.notify;
-  if (typeof notify !== 'function') return;
+  const kittyBridge = bridge();
+  if (typeof kittyBridge?.notify !== 'function') return;
   try {
-    notify(kind, String(title ?? ''), String(text ?? ''));
+    kittyBridge.notify(kind, String(title ?? ''), String(text ?? ''));
   } catch { /* приложение закрылось — ну и ладно */ }
 }
 
@@ -30,11 +36,11 @@ export function appNotify(kind, title, text = '') {
  * @returns true, если вибрацию взяло на себя приложение
  */
 export function appBuzz(pattern) {
-  const buzz = bridge()?.buzz;
-  if (typeof buzz !== 'function') return false;
+  const kittyBridge = bridge();
+  if (typeof kittyBridge?.buzz !== 'function') return false;
   try {
     // JSON.stringify годится и для числа, и для массива — приложение разбирает оба случая
-    buzz(JSON.stringify(pattern));
+    kittyBridge.buzz(JSON.stringify(pattern));
     return true;
   } catch {
     return false; // приложение закрылось — ну и ладно
@@ -46,10 +52,10 @@ export function appBuzz(pattern) {
  * Приложение положит её в ImageView виджета — и она сменится вместе с персонажем.
  */
 export function appHeroPic(base64) {
-  const heroPic = bridge()?.heroPic;
-  if (typeof heroPic !== 'function') return;
+  const kittyBridge = bridge();
+  if (typeof kittyBridge?.heroPic !== 'function') return;
   try {
-    heroPic(String(base64));
+    kittyBridge.heroPic(String(base64));
   } catch { /* приложение закрылось — ну и ладно */ }
 }
 
@@ -62,13 +68,12 @@ export function appHeroPic(base64) {
 function sendScreen(screen, kitty) {
   const kittyBridge = bridge();
   if (!kittyBridge) return false; // обычный браузер
-  const state = kittyBridge.state;
-  if (typeof state !== 'function') {
+  if (typeof kittyBridge.state !== 'function') {
     console.warn('kitty bridge: у моста нет state — виджет не узнает про экран', screen);
     return false;
   }
   try {
-    state(JSON.stringify({ v: 2, screen, kitty: kitty || undefined, at: Date.now() }));
+    kittyBridge.state(JSON.stringify({ v: 2, screen, kitty: kitty || undefined, at: Date.now() }));
     return true;
   } catch (err) {
     console.warn('kitty bridge: state упал —', err && err.message ? err.message : err);
@@ -101,9 +106,9 @@ globalThis.addEventListener?.('focus', () => {
 
 /** Снимок для виджета: приложение сохранит его и перерисует виджет. */
 export function appState(snapshot) {
-  const state = bridge()?.state;
-  if (typeof state !== 'function') return;
+  const kittyBridge = bridge();
+  if (typeof kittyBridge?.state !== 'function') return;
   try {
-    state(JSON.stringify(snapshot));
+    kittyBridge.state(JSON.stringify(snapshot));
   } catch { /* приложение закрылось — молча пропускаем */ }
 }

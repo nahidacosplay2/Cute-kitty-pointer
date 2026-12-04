@@ -1038,3 +1038,44 @@ test('раунд 17: виджет не молчит — знает, что пр�
     delete globalThis.KittyBridge;
   }
 });
+
+test('мост зовётся только как член объекта: иначе Android отвечает «non-injected object»', async () => {
+  // Так ведёт себя настоящий WebView: метод, «оторванный» от объекта моста,
+  // падает с «Java bridge method can't be invoked on a non-injected object».
+  // Из-за этого сайт молчал, а виджет и уведомления не работали вовсе.
+  const { appBuzz, appHeroPic, appNotify, appScreen, appState } = await import('../docs/js/bridge.js');
+  const calls = [];
+  const check = (name, self) => {
+    if (self !== strict) throw new Error("Java bridge method can't be invoked on a non-injected object");
+    return (...args) => { calls.push([name, ...args]); };
+  };
+  const strict = {
+    notify(...args) { check('notify', this)(...args); },
+    buzz(...args) { check('buzz', this)(...args); },
+    state(...args) { check('state', this)(...args); },
+    heroPic(...args) { check('heroPic', this)(...args); },
+  };
+  globalThis.KittyBridge = strict;
+  try {
+    appNotify('plus', 'привет', 'текст');
+    assert.equal(appBuzz(10), true, 'вибрация дошла до приложения');
+    appHeroPic('QUJD');
+    appState({ my: 3, their: 4 });
+    appScreen('login', 'murk');
+    assert.deepEqual(calls.map((c) => c[0]), ['notify', 'buzz', 'heroPic', 'state', 'state'],
+      'все вызовы доходят до приложения');
+    assert.equal(JSON.parse(calls[3][1]).my, 3, 'снимок ушёл как JSON');
+    assert.equal(JSON.parse(calls[4][1]).screen, 'login', 'подсказка об экране ушла');
+  } finally {
+    delete globalThis.KittyBridge;
+  }
+
+  // и сторож в исходнике: методы моста не выдёргиваются в переменную
+  const src = readFileSync(new URL('../docs/js/bridge.js', import.meta.url), 'utf8');
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/const\s+\w+\s*=\s*(bridge\(\)|kittyBridge)\??\.(notify|buzz|heroPic|state)\b/.test(code),
+    'методы моста не «отрываются» от объекта');
+  for (const method of ['notify', 'buzz', 'heroPic', 'state']) {
+    assert.ok(new RegExp(`kittyBridge\\.${method}\\(`).test(code), 'метод зовётся как член объекта: ' + method);
+  }
+});
