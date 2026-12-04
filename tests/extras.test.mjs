@@ -985,10 +985,13 @@ test('раунд 17: виджет не молчит — знает, что пр�
 
   // 4. мост проверяется на настоящей страничке прямо в сборке (раньше — нигде)
   assert.ok(main.includes('BRIDGE_PROBE_JS') && main.includes("'BRIDGE-OK WIDGET='"), 'приложение спрашивает у странички про мост');
+  // ошибки странички попадают в журнал: иначе «сайт молчит» не отличить от «сайт упал на первой строке»
+  assert.ok(main.includes('onConsoleMessage(ConsoleMessage message)') && main.includes('js " + message.messageLevel()'),
+    'ошибки JS странички пишутся в logcat');
   assert.ok(/KittyBridge\.markOpened\((MainActivity\.)?this\)/.test(main), 'открытие странички отмечается');
   assert.ok(main.includes('WIDGET-HINT-OK'), 'self-тест проверяет подсказку на пустом виджете');
   assert.ok(smoke.includes('js bridge: BRIDGE-OK') && smoke.includes('сайт не увидел мост'), 'smoke требует живой мост');
-  assert.ok(smoke.includes("grep -c 'widget screen'") && smoke.includes('состояния не прислал'),
+  assert.ok(smoke.includes("grep -cE 'widget screen (choose|login|boot|app)'") && smoke.includes('состояния не прислал'),
     'smoke требует, чтобы сайт сам прислал состояние');
   // метка «договора»: приложение собирается в ветке раньше, чем новый сайт попадает на Pages,
   // поэтому строгая проверка снимка включается только для странички с KITTY_WIDGET=2
@@ -997,6 +1000,10 @@ test('раунд 17: виджет не молчит — знает, что пр�
   assert.ok(smoke.includes('page_widget') && smoke.includes('на Pages ещё прошлый релиз сайта'),
     'в ветке старая страничка не валит сборку, в main — проверка строгая');
   assert.ok(smoke.includes('WIDGET-HINT-OK'), 'smoke следит за подсказкой');
+  assert.ok(smoke.includes('BRIDGE-PUSH-OK') && main.includes('BRIDGE-PUSH-OK'),
+    'smoke проверяет и нативную половину: вызов моста из странички');
+  assert.ok(landing.includes("globalThis.KITTY_PAGE = 'landing'") && app.includes('globalThis.KITTY_PAGE = document.body.dataset.user'),
+    'странички помечают, что их скрипты запустились');
 
   // 5. ключ подписи больше не одноразовый: иначе обновление = удалить и поставить заново,
   //    а вместе с приложением стирались данные виджета (он снова «открой приложение»)

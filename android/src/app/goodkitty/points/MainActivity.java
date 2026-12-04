@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -49,9 +50,11 @@ public class MainActivity extends Activity {
             "(function(){try{var b=window.KittyBridge;"
             + "var ok=b&&typeof b.state==='function'&&typeof b.notify==='function'"
             + "&&typeof b.heroPic==='function'&&typeof b.buzz==='function';"
+            // KITTY_WIDGET=2 — отданная страничка уже умеет подсказывать, какой экран открыт;
+            // PAGE=… — запустились ли её скрипты (по этому видно, где порвалась цепочка)
+            + "var page=window.KITTY_PAGE||'none';"
             + "if(!ok)return 'BRIDGE-MISSING';"
-            // KITTY_WIDGET=2 — отданная страничка уже умеет подсказывать, какой экран открыт
-            + "return 'BRIDGE-OK WIDGET='+(window.KITTY_WIDGET===2?2:0);"
+            + "return 'BRIDGE-OK WIDGET='+(window.KITTY_WIDGET===2?2:0)+' PAGE='+page;"
             + "}catch(e){return 'BRIDGE-ERROR';}})()";
 
     /** Читает цвет темы странички: <meta name="theme-color">. */
@@ -216,6 +219,17 @@ public class MainActivity extends Activity {
     private void maybeSelfTest(Intent intent) {
         if (intent != null && "app.goodkitty.points.SELFTEST".equals(intent.getAction())) {
             widgetSelfTest();
+            // и вторая половина цепочки: зовём мост из самой странички (как это делает сайт).
+            // Так видно, что дело не в нативной части, если сайт вдруг молчит.
+            web.evaluateJavascript(
+                    "try{window.KittyBridge.state('{\"v\":2,\"screen\":\"selftest\"}');'BRIDGE-PUSH-OK'}"
+                    + "catch(e){'BRIDGE-PUSH-BAD '+e}",
+                    new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String value) {
+                            Log.i(TAG, "bridge push: " + (value == null ? "" : value.replace("\"", "")));
+                        }
+                    });
         }
     }
 
@@ -438,6 +452,18 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ выбор картинки из галереи
 
     private final class Chrome extends WebChromeClient {
+        /**
+         * Ошибки странички — в журнал приложения. Без этого «сайт молчит» никак не отличить
+         * от «сайт упал на первой же строке»: виджет в обоих случаях остаётся пустым.
+         */
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage message) {
+            if (message == null || message.messageLevel() == ConsoleMessage.MessageLevel.LOG) return true;
+            Log.w(TAG, "js " + message.messageLevel() + ": " + message.message()
+                    + " (" + message.sourceId() + ":" + message.lineNumber() + ")");
+            return true;
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);

@@ -30,6 +30,9 @@ import { settingsSheet } from './ui/settings.js';
 import { toast } from './ui/toast.js';
 import { bootView, confirmDialog, loginView, mainView, nameOf, setFace, setNames } from './ui/views.js';
 
+// метка для приложения: скрипты странички действительно запустились (см. проверку моста)
+globalThis.KITTY_PAGE = document.body.dataset.user;
+
 const me = document.body.dataset.user;
 const profile = PROFILES[me];
 const partner = profile.to;
