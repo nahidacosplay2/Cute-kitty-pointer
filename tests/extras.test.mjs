@@ -823,3 +823,29 @@ test('раунд 12: виджет не падает, а страница цен�
   // горизонтальный оверфлоу: hidden раньше clip
   assert.ok(appCss.indexOf('overflow-x: hidden;') < appCss.indexOf('overflow-x: clip;'), 'app: clip с фолбэком');
 });
+
+test('раунд 13: шапка не растягивает экран, виджет получает снимок даже без событий', () => {
+  const appCss = readFileSync(new URL('../docs/css/app.css', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+
+  // implicit auto-колонки сеток растягивались min-content'ом несжимаемых детей (шапка,
+  // звёздочки по 210px) шире экрана — страница уезжала вправо и «обрезалась»
+  const shell = appCss.slice(appCss.indexOf('.shell {'), appCss.indexOf('.top {'));
+  assert.ok(shell.includes('grid-template-columns: minmax(0, 1fr)'), 'колонка.shell не шире экрана');
+  assert.ok(appCss.includes('.stickers {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);'), 'звёздочки сжимаются');
+  const top = appCss.slice(appCss.indexOf('.top {'), appCss.indexOf('.who {'));
+  assert.ok(top.includes('flex-wrap: wrap'), 'шапка переносится, а не рвёт страницу');
+  assert.ok(top.includes('min-width: 0'), 'шапка может сжиматься');
+
+  // снимок для виджета: раз в минуту и при возврате в приложение — не только по событиям
+  assert.ok(app.includes('every(60_000, () => pushAppState(state))'), 'снимок раз в минуту');
+  assert.ok(app.includes("listen(window, 'focus', () => pushAppState(state))"), 'снимок при фокусе');
+  const vis = app.slice(app.indexOf("listen(document, 'visibilitychange'"), app.indexOf("listen(window, 'pagehide'"));
+  assert.ok(vis.includes('pushAppState(state)'), 'снимок при возврате на вкладку');
+
+  // CI проверяет всю цепочку: мост → prefs → тексты виджета
+  assert.ok(main.includes('WIDGET-STATE-OK') && main.includes('new KittyBridge(this).state('), 'self-тест гоняет цепочку снимка');
+  assert.ok(smoke.includes('WIDGET-STATE-OK') && smoke.includes('виджет-цепочка'), 'smoke следит за цепочкой');
+});

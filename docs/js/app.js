@@ -284,6 +284,9 @@ async function enter({ vk, signKey, userKey }, { greet }) {
   every(CONFIG.pulseMs, () => {
     if (!document.hidden) pulse(state, true);
   });
+  // виджет на домашнем экране не должен тухнуть: шлём снимок раз в минуту, даже если
+  // событий не было, и сразу при возврате в приложение (см. также focus/visibilitychange ниже)
+  every(60_000, () => pushAppState(state));
   pollLoop(state);
 
   const listen = (target, type, fn) => {
@@ -296,8 +299,10 @@ async function enter({ vk, signKey, userKey }, { greet }) {
     pulse(state, !document.hidden, { keepalive: document.hidden });
     if (document.hidden) return;
     announceNews(state); // новости, пришедшие, пока вкладка была свёрнута
+    pushAppState(state); // вернулись в приложение — виджет освежился сразу
     wake();
   });
+  listen(window, 'focus', () => pushAppState(state));
   listen(window, 'pagehide', () => pulse(state, false, { keepalive: true }));
   listen(window, 'online', () => {
     state.heroBad.clear(); // связь вернулась: картинки, которые не загрузились, пробуем снова

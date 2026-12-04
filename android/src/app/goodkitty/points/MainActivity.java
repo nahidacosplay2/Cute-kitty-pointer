@@ -114,6 +114,22 @@ public class MainActivity extends Activity {
             android.widget.FrameLayout host = new android.widget.FrameLayout(this);
             KittyWidget.build(this).apply(this, host);
             android.util.Log.i("KittySelfTest", "WIDGET-INFLATE-OK child=" + host.getChildCount());
+
+            // вся цепочка целиком: сайт → мост KittyBridge.state → SharedPreferences →
+            // макет виджета с именами и огоньком «там новое». Ловим случай, когда снимок
+            // сохраняется, но виджет его не показывает (или наоборот).
+            new KittyBridge(this).state("{\"v\":1,\"my\":3,\"their\":5,\"myName\":\"Арис\","
+                    + "\"theirName\":\"Ибуки\",\"online\":true,\"seenAt\":0,\"coolEnd\":0,\"fresh\":2}");
+            android.widget.FrameLayout host2 = new android.widget.FrameLayout(this);
+            KittyWidget.build(this).apply(this, host2);
+            android.widget.TextView names = host2.findViewById(R.id.widget_names);
+            android.widget.TextView freshPill = host2.findViewById(R.id.widget_fresh);
+            String got = names == null ? "" : String.valueOf(names.getText());
+            boolean chain = got.contains("Арис") && got.contains("Ибуки")
+                    && freshPill != null && freshPill.getVisibility() == android.view.View.VISIBLE;
+            android.util.Log.i("KittySelfTest", chain
+                    ? "WIDGET-STATE-OK names=" + got
+                    : "WIDGET-STATE-BAD names=" + got + " fresh=" + freshPill);
         } catch (Throwable t) {
             // одной строкой: класс и сообщение всей цепочки причин + верхние кадры —
             // так аннотация CI сразу показывает, что именно отвалилось
