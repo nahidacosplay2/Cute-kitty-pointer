@@ -1,144 +1,170 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Виджет «счёт и статус»: ночной градиент, крупные очки, огонёк статуса и таймер-чип. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Виджет-открытка: пастельная карточка, котик с румянцем в шапке, искорка в уголке,
+     крупные очки с сердечком и пилюли таймера/новинок. Только классы из белого списка
+     RemoteViews: FrameLayout, LinearLayout, TextView, ImageView. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="@drawable/widget_bg_cute">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_notify_star" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="7dp"
-            android:letterSpacing="0.08"
-            android:text="@string/widget_title"
-            android:textAllCaps="true"
-            android:textColor="#C7D6FF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <!-- распорка двигает огонёк статуса вправо; у RemoteViews белый список классов,
-             и голого android.view.View в нём нет — поэтому распорка из TextView -->
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1"
-            android:text="" />
-
-        <ImageView
-            android:id="@+id/widget_dot"
-            android:layout_width="11dp"
-            android:layout_height="11dp"
-            android:contentDescription="@string/widget_status_desc"
-            android:src="@drawable/dot_off" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:baselineAligned="false"
-        android:gravity="bottom"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_my"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="—"
-            android:textColor="#FFFFFF"
-            android:textSize="32sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:text=":"
-            android:textColor="#6E86D8"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_their"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="—"
-            android:textColor="#FFD84A"
-            android:textSize="32sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/widget_names"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
-        android:text="@string/widget_names_empty"
-        android:textColor="#8FA6E8"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/widget_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
-        android:text="@string/widget_empty"
-        android:textColor="#8FF5DC"
-        android:textSize="13sp"
-        android:textStyle="bold" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+    <!-- искорка в уголке открытки -->
+    <ImageView
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_gravity="top|end"
         android:layout_marginTop="9dp"
-        android:orientation="horizontal">
+        android:layout_marginEnd="11dp"
+        android:src="@drawable/widget_star" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
+
+        <!-- шапка: котик, название и огонёк статуса -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="10dp"
+                android:src="@drawable/widget_cat" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:letterSpacing="0.06"
+                    android:text="@string/widget_title"
+                    android:textColor="#E75480"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_names"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="@string/widget_names_empty"
+                    android:textColor="#B589A6"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_dot"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="@string/widget_status_desc"
+                android:src="@drawable/dot_off" />
+        </LinearLayout>
+
+        <!-- очки обоих котиков и сердечко между мирами -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_my"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="#FF6FA5"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text=":"
+                android:textColor="#E8AFC6"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_their"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="—"
+                android:textColor="#FFB03A"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginStart="8dp"
+                android:src="@drawable/widget_heart" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_cool"
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_status"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_chip"
-            android:paddingStart="13dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="13dp"
-            android:paddingBottom="5dp"
-            android:text="@string/widget_dots"
-            android:textColor="#06204A"
-            android:textSize="13sp"
+            android:layout_marginTop="4dp"
+            android:text="@string/widget_empty"
+            android:textColor="#96688A"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
-        <!-- огонёк «там новое»: видно, не открывая приложение, что напарник что-то прислал -->
-        <TextView
-            android:id="@+id/widget_fresh"
-            android:layout_width="wrap_content"
+        <!-- пилюли: таймер подарка и огонёк «там новое» -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/widget_chip_fresh"
-            android:paddingStart="13dp"
-            android:paddingTop="5dp"
-            android:paddingEnd="13dp"
-            android:paddingBottom="5dp"
-            android:text="@string/widget_fresh_one"
-            android:textColor="#3A0A1E"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_cool"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_chip"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="4dp"
+                android:text="@string/widget_dots"
+                android:textColor="#6B4A00"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <!-- огонёк «там новое»: видно, не открывая приложение, что напарник что-то прислал -->
+            <TextView
+                android:id="@+id/widget_fresh"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_chip_fresh"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="4dp"
+                android:text="@string/widget_fresh_one"
+                android:textColor="#57122E"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>
