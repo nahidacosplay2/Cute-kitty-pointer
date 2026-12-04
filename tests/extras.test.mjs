@@ -1000,6 +1000,10 @@ test('раунд 17: виджет не молчит — знает, что пр�
   assert.ok(smoke.includes('page_widget') && smoke.includes('на Pages ещё прошлый релиз сайта'),
     'в ветке старая страничка не валит сборку, в main — проверка строгая');
   assert.ok(smoke.includes('WIDGET-HINT-OK'), 'smoke следит за подсказкой');
+  assert.ok(smoke.includes('BRIDGE-PUSH-OK') && main.includes('BRIDGE-PUSH-OK'),
+    'smoke проверяет и нативную половину: вызов моста из странички');
+  assert.ok(landing.includes("globalThis.KITTY_PAGE = 'landing'") && app.includes('globalThis.KITTY_PAGE = document.body.dataset.user'),
+    'странички помечают, что их скрипты запустились');
 
   // 5. ключ подписи больше не одноразовый: иначе обновление = удалить и поставить заново,
   //    а вместе с приложением стирались данные виджета (он снова «открой приложение»)

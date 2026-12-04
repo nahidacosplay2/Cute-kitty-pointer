@@ -44,7 +44,7 @@ for _ in $(seq 1 40); do
   log="$(kitty_log)"
   bridge_ok="$(printf '%s\n' "$log" | grep -c 'js bridge: BRIDGE-OK')"
   page_widget="$(printf '%s\n' "$log" | grep -o 'WIDGET=[0-9]' | tail -n 1 | cut -d= -f2)"
-  site_push="$(printf '%s\n' "$log" | grep -c 'widget screen')"
+  site_push="$(printf '%s\n' "$log" | grep -cE 'widget screen (choose|login|boot|app)')"
   [ "$bridge_ok" -gt 0 ] && [ -n "$page_widget" ] || continue
   # старый сайт (без KITTY_WIDGET=2) подсказок экрана не шлёт — ждать нечего
   [ "$page_widget" = "2" ] || break
@@ -132,6 +132,15 @@ hint_bad="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep 'WIDGET-HINT-BAD
 case "$hint" in
   [1-9]*) note "виджет-подсказка" "пустой виджет просит войти, а не «открой приложение»" ;;
   *) bad "виджет-подсказка" "подсказка на пустом виджете не та: ${hint_bad:-нет строки WIDGET-HINT в logcat}" ;;
+esac
+
+# нативная половина моста: self-тест зовёт KittyBridge.state из самой странички — если это
+# не сработало, дело точно не в сайте, а в приложении
+pushok="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep -c 'bridge push: BRIDGE-PUSH-OK' | tr -d '\r')"
+pushbad="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep 'bridge push:' | tail -n 1 | tr -d '\r')"
+case "$pushok" in
+  [1-9]*) note "мост-вызов" "вызов KittyBridge.state из странички дошёл до приложения" ;;
+  *) bad "мост-вызов" "вызов моста из странички не сработал: ${pushbad:-нет строки «bridge push»}" ;;
 esac
 
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
