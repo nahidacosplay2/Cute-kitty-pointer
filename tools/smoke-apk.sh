@@ -67,6 +67,12 @@ case "$inflate" in
   [1-9]*) note "виджет-макет" "RemoteViews надут в процессе приложения: макет виджета жив" ;;
   *) bad "виджет-макет" "макет виджета не надут: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
 esac
+# цепочка снимка: мост KittyBridge.state → SharedPreferences → тексты виджета (имена и огонёк)
+chain="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-STATE-OK' | tr -d '\r')"
+case "$chain" in
+  [1-9]*) note "виджет-цепочка" "мост → prefs → виджет: имена и огонёк «там новое» на месте" ;;
+  *) bad "виджет-цепочка" "снимок не дошёл до виджета: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
+esac
 
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
 # Проверяем, что метод действительно попал в код приложения — иначе отклик будет немым.
