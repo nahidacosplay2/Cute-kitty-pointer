@@ -32,6 +32,25 @@ done
 sleep 6 # страничке нужно ещё немного, чтобы дорисоваться
 journal="$(kitty_log | sed -E 's/^.*GoodKitty *: *//' | tail -n 8 | oneline)"
 
+# Мост и снимок проверяем сразу после загрузки, пока журнал не очищен для self-теста виджета.
+# Приложение само спрашивает у странички, видит ли она window.KittyBridge: раньше это не
+# проверялось нигде, и мёртвый мост уезжал в релиз, а виджет молчал.
+bridge_ok="$(kitty_log | grep -c 'js bridge: BRIDGE-OK')"
+site_push="$(kitty_log | grep -c 'widget screen')"
+bridge_log="$(kitty_log | grep 'js bridge' | tail -n 2 | oneline)"
+push_log="$(kitty_log | grep 'widget' | tail -n 3 | oneline)"
+case "$bridge_ok" in
+  [1-9]*) note "мост" "сайт видит window.KittyBridge: снимок, уведомления и вибрация доедут" ;;
+  *) bad "мост" "сайт не увидел мост: ${bridge_log:-в logcat нет строки «js bridge»}" ;;
+esac
+# И сайт правда шлёт состояние: на эмуляторе вход не выполнен, поэтому приходит подсказка об
+# экране («widget screen choose») — тем же путём, что и очки (KittyBridge.state → prefs).
+# Нет её — значит сайт с приложением не разговаривает, и виджет останется пустым.
+case "$site_push" in
+  [1-9]*) note "сайт-снимок" "сайт сам прислал состояние для виджета (KittyBridge.state дошёл)" ;;
+  *) bad "сайт-снимок" "сайт не прислал состояние: виджет останется с «открой приложение»%0A${push_log:-(журнал пуст)}" ;;
+esac
+
 resumed="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | head -n 4 | oneline)"
 case "$resumed" in
   *"$PKG/.MainActivity"*) window="приложение на экране" ;;
@@ -87,25 +106,6 @@ hint_bad="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep 'WIDGET-HINT-BAD
 case "$hint" in
   [1-9]*) note "виджет-подсказка" "пустой виджет просит войти, а не «открой приложение»" ;;
   *) bad "виджет-подсказка" "подсказка на пустом виджете не та: ${hint_bad:-нет строки WIDGET-HINT в logcat}" ;;
-esac
-
-# мост целиком: приложение спрашивает у самой странички, видит ли она window.KittyBridge.
-# Раньше это не проверялось нигде — мёртвый мост уезжал в релиз, а виджет молчал.
-bridge="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep -c 'js bridge: BRIDGE-OK' | tr -d '\r')"
-bridge_log="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep 'js bridge' | tail -n 2 | tr -d '\r')"
-case "$bridge" in
-  [1-9]*) note "мост" "сайт видит window.KittyBridge: снимок, уведомления и вибрация доедут" ;;
-  *) bad "мост" "сайт не увидел мост: ${bridge_log:-в logcat нет строки «js bridge»}" ;;
-esac
-
-# и сайт правда шлёт снимок: на эмуляторе вход не выполнен, поэтому ждём подсказку об экране —
-# она приходит тем же путём, что и очки (KittyBridge.state → prefs). Нет её — значит сайт
-# с приложением не разговаривает, и виджет останется пустым.
-push="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep -c 'widget screen' | tr -d '\r')"
-push_log="$(adb logcat -d -s GoodKitty:V 2>/dev/null | tail -n 6 | tr -d '\r')"
-case "$push" in
-  [1-9]*) note "сайт-снимок" "сайт сам прислал состояние для виджета (KittyBridge.state дошёл)" ;;
-  *) bad "сайт-снимок" "сайт не прислал состояние: виджет останется с «открой приложение»%0A${push_log}" ;;
 esac
 
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
