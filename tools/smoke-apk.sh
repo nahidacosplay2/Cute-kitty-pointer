@@ -29,32 +29,48 @@ for _ in $(seq 1 40); do
   sleep 3
   case "$(kitty_log)" in *'page loaded: https://'*) loaded="yes"; break ;; esac
 done
-sleep 6 # страничке нужно ещё немного, чтобы дорисоваться
-journal="$(kitty_log | sed -E 's/^.*GoodKitty *: *//' | tail -n 8 | oneline)"
 
 # Мост и снимок проверяем сразу после загрузки, пока журнал не очищен для self-теста виджета.
 # Приложение само спрашивает у странички, видит ли она window.KittyBridge: раньше это не
 # проверялось нигде, и мёртвый мост уезжал в релиз, а виджет молчал.
-bridge_ok="$(kitty_log | grep -c 'js bridge: BRIDGE-OK')"
-site_push="$(kitty_log | grep -c 'widget screen')"
-bridge_log="$(kitty_log | grep 'js bridge' | tail -n 2 | oneline)"
-push_log="$(kitty_log | grep 'widget' | tail -n 3 | oneline)"
+# Сеть на только что запущенном эмуляторе бывает вялой (DNS, перезагрузка странички),
+# поэтому не сдаёмся после первой ошибки, а ждём до двух минут: страничка успеет и
+# загрузиться заново, и прислать состояние.
+bridge_ok=0
+page_widget=""
+site_push=0
+for _ in $(seq 1 40); do
+  sleep 3
+  log="$(kitty_log)"
+  bridge_ok="$(printf '%s\n' "$log" | grep -c 'js bridge: BRIDGE-OK')"
+  page_widget="$(printf '%s\n' "$log" | grep -o 'WIDGET=[0-9]' | tail -n 1 | cut -d= -f2)"
+  site_push="$(printf '%s\n' "$log" | grep -c 'widget screen')"
+  [ "$bridge_ok" -gt 0 ] && [ -n "$page_widget" ] || continue
+  # старый сайт (без KITTY_WIDGET=2) подсказок экрана не шлёт — ждать нечего
+  [ "$page_widget" = "2" ] || break
+  [ "$site_push" -gt 0 ] && break
+done
+sleep 3 # страничке нужно ещё немного, чтобы дорисоваться
+journal="$(kitty_log | sed -E 's/^.*GoodKitty *: *//' | tail -n 14 | oneline)"
+
 case "$bridge_ok" in
   [1-9]*) note "мост" "сайт видит window.KittyBridge: снимок, уведомления и вибрация доедут" ;;
-  *) bad "мост" "сайт не увидел мост: ${bridge_log:-в logcat нет строки «js bridge»}" ;;
+  *) bad "мост" "сайт не увидел мост%0A${journal:-(журнал пуст)}" ;;
 esac
 # И сайт правда шлёт состояние: на эмуляторе вход не выполнен, поэтому приходит подсказка об
 # экране («widget screen choose») — тем же путём, что и очки (KittyBridge.state → prefs).
 # Нет её — значит сайт с приложением не разговаривает, и виджет останется пустым.
 # Проверка строгая только для странички с KITTY_WIDGET=2: приложение в ветке собирается
 # раньше, чем его сайт попадает в main, и до слияния на Pages лежит прошлый релиз.
-page_widget="$(kitty_log | grep -o 'WIDGET=[0-9]' | tail -n 1 | cut -d= -f2)"
 case "$page_widget" in
   2)
     case "$site_push" in
       [1-9]*) note "сайт-снимок" "сайт сам прислал состояние для виджета (KittyBridge.state дошёл)" ;;
-      *) bad "сайт-снимок" "сайт знает про виджет, но состояния не прислал: виджет останется пустым%0A${push_log:-(журнал пуст)}" ;;
+      *) bad "сайт-снимок" "сайт знает про виджет, но состояния не прислал: виджет останется пустым%0A${journal:-(журнал пуст)}" ;;
     esac
+    ;;
+  "")
+    note "сайт-снимок" "страничка так и не ответила про мост — смотри журнал приложения в заметке «мост»"
     ;;
   *)
     note "сайт-снимок" "на Pages ещё прошлый релиз сайта (без подсказок экрана) — проверка станет строгой после слияния в main; мост живой, это отдельная проверка"

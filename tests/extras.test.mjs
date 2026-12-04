@@ -985,6 +985,9 @@ test('раунд 17: виджет не молчит — знает, что пр�
 
   // 4. мост проверяется на настоящей страничке прямо в сборке (раньше — нигде)
   assert.ok(main.includes('BRIDGE_PROBE_JS') && main.includes("'BRIDGE-OK WIDGET='"), 'приложение спрашивает у странички про мост');
+  // ошибки странички попадают в журнал: иначе «сайт молчит» не отличить от «сайт упал на первой строке»
+  assert.ok(main.includes('onConsoleMessage(ConsoleMessage message)') && main.includes('js " + message.messageLevel()'),
+    'ошибки JS странички пишутся в logcat');
   assert.ok(/KittyBridge\.markOpened\((MainActivity\.)?this\)/.test(main), 'открытие странички отмечается');
   assert.ok(main.includes('WIDGET-HINT-OK'), 'self-тест проверяет подсказку на пустом виджете');
   assert.ok(smoke.includes('js bridge: BRIDGE-OK') && smoke.includes('сайт не увидел мост'), 'smoke требует живой мост');

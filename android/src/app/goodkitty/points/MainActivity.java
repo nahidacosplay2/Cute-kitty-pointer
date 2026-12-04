@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -438,6 +439,18 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ выбор картинки из галереи
 
     private final class Chrome extends WebChromeClient {
+        /**
+         * Ошибки странички — в журнал приложения. Без этого «сайт молчит» никак не отличить
+         * от «сайт упал на первой же строке»: виджет в обоих случаях остаётся пустым.
+         */
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage message) {
+            if (message == null || message.messageLevel() == ConsoleMessage.MessageLevel.LOG) return true;
+            Log.w(TAG, "js " + message.messageLevel() + ": " + message.message()
+                    + " (" + message.sourceId() + ":" + message.lineNumber() + ")");
+            return true;
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
