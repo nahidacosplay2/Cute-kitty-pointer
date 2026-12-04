@@ -16,8 +16,15 @@
     <string name="widget_desc">Очки обоих котиков, статус «в сети» и сколько осталось до подарка.</string>
     <string name="widget_status_desc">Статус напарника: в сети или нет</string>
     <string name="widget_names_empty">открой приложение</string>
+    <string name="widget_names_opened">приложение открыто</string>
     <string name="widget_partner">напарник</string>
     <string name="widget_empty">Открой приложение — и виджет оживёт :3</string>
+    <!-- Очки ещё не приходили, но приложение уже открывали: подсказываем следующий шаг,
+         а не повторяем «открой приложение» (котик его открыл и не понял, почему пусто). -->
+    <string name="widget_need_login">Войди в приложение — и счёт появится :3</string>
+    <string name="widget_need_choose">Выбери себя в приложении — и очки приедут :3</string>
+    <string name="widget_counting">Секунду… считаем очки :3</string>
+    <string name="widget_opened">Приложение открыто, а очков не видно — загляни ещё раз :3</string>
     <string name="widget_dots">…</string>
     <string name="widget_online">%1$s в сети! Загляни :3</string>
     <string name="widget_was">%1$s был(а) %2$s</string>

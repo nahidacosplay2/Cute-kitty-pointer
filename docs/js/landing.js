@@ -1,10 +1,15 @@
 // Главная страница: выбор «кто ты, котик?».
 
 import { apkUrl, insideApp } from './config.js';
+import { appScreen } from './bridge.js';
 import { hasSession } from './session.js';
 import { svg } from './ui/dom.js';
 import { ambient, clickSparkles } from './ui/fx.js';
 import { ICONS } from './ui/icons.js';
+
+// приложение открылось на выборе котика: виджет скажет «выбери себя в приложении»,
+// а не «открой приложение» — котик его уже открыл
+appScreen('choose');
 
 const USERS = ['murk', 'rere'];
 const remembered = USERS.filter((user) => hasSession(user));

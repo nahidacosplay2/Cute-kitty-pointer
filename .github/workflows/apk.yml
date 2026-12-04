@@ -33,14 +33,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # Ключ подписи. Раньше каждая сборка получала новый одноразовый ключ, поэтому обновить
+      # приложение было нельзя: только удалить и поставить заново. Вместе с приложением стирались
+      # и данные виджета — он снова показывал «открой приложение», хотя котик всё уже настроил.
+      # Теперь ключ один и тот же: он лежит в кэше Actions (не в репозитории, не в секретах).
+      # Свой постоянный ключ по-прежнему важнее: если заданы KITTY_KEYSTORE_*, берём их.
+      - name: Signing key
+        id: signing
+        uses: actions/cache@v4
+        with:
+          path: signing
+          key: kitty-signing-key-v1
+
       - name: Build
         env:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
+          GITHUB_REF: ${{ github.ref }}
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.${{ github.run_number }}
           # Необязательно: свой постоянный ключ подписи (см. README → «Приложение для Android»).
-          # Пока этих секретов нет, каждая сборка подписывается новым одноразовым ключом.
+          # Без секретов ключ берётся из кэша (см. шаг «Signing key»), а в ветках без кэша —
+          # одноразовый, как раньше.
           KEYSTORE_B64: ${{ secrets.KITTY_KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KITTY_KEYSTORE_PASS }}
         run: |
@@ -50,6 +64,33 @@ jobs:
           else
             export SITE_URL="https://${owner}.github.io/${REPO}/"
           fi
+
+          # Постоянный ключ подписи: из секретов, иначе — из кэша, иначе — новый (и запомнить).
+          # Один и тот же ключ = обновление ставится поверх старого приложения, а вместе с ним
+          # сохраняются данные виджета (очки, имена, картинка) — не приходится входить заново.
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "подпись: свой ключ из секретов"
+          elif [ -s signing/keystore.b64 ] && [ -s signing/pass ]; then
+            export KEYSTORE_B64="$(cat signing/keystore.b64)"
+            export KEYSTORE_PASS="$(cat signing/pass)"
+            echo "подпись: ключ из кэша — обновление встанет поверх прошлой сборки"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            # Новый постоянный ключ создаёт только основная ветка — и он же попадает в кэш.
+            # Так две сборки не заведут два разных ключа одновременно.
+            mkdir -p signing
+            pass="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/kitty-signing.p12" -storetype PKCS12 \
+              -storepass "$pass" -keypass "$pass" -alias kitty \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Good Kitty Points"
+            base64 -w0 "$RUNNER_TEMP/kitty-signing.p12" > signing/keystore.b64
+            printf '%s' "$pass" > signing/pass
+            export KEYSTORE_B64="$(cat signing/keystore.b64)"
+            export KEYSTORE_PASS="$pass"
+            echo "подпись: новый постоянный ключ — он останется в кэше для следующих сборок"
+          else
+            echo "подпись: в ветке без кэша — одноразовый ключ (постоянный создаётся в main)"
+          fi
+
           bash tools/build-apk.sh build/good-kitty-points.apk
 
       # В рабочих ветках — проверяем приложение на эмуляторе Android (в main оно попадает уже проверенным).

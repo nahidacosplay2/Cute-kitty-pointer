@@ -41,6 +41,16 @@ public class MainActivity extends Activity {
     private static final String TAG = "GoodKitty";
     private static final int REQUEST_FILE = 41;
 
+    /**
+     * Проверка моста: сайт видит window.KittyBridge и все нужные методы? Раньше это не проверялось
+     * нигде — и мост мог пропасть незаметно: виджет молчал, а сборка считалась удачной.
+     */
+    private static final String BRIDGE_PROBE_JS =
+            "(function(){try{var b=window.KittyBridge;"
+            + "var ok=b&&typeof b.state==='function'&&typeof b.notify==='function'"
+            + "&&typeof b.heroPic==='function'&&typeof b.buzz==='function';"
+            + "return ok?'BRIDGE-OK':'BRIDGE-MISSING';}catch(e){return 'BRIDGE-ERROR';}})()";
+
     /** Читает цвет темы странички: <meta name="theme-color">. */
     private static final String THEME_COLOR_JS =
             "(function(){var m=document.querySelector('meta[name=\"theme-color\"]');return m?m.content:'';})()";
@@ -134,6 +144,24 @@ public class MainActivity extends Activity {
                     ? "WIDGET-STATE-OK names=" + got
                     : "WIDGET-STATE-BAD names=" + got + " fresh=" + freshPill);
 
+            // пустой виджет: снимка нет, но сайт сказал «показан вход» — виджет обязан просить
+            // войти, а не повторять «открой приложение» (именно эта строка и путала котика)
+            android.content.SharedPreferences prefs = KittyBridge.prefs(this);
+            String savedState = prefs.getString(KittyBridge.PREF_STATE, null);
+            String savedScreen = prefs.getString(KittyBridge.PREF_SCREEN, "");
+            prefs.edit().remove(KittyBridge.PREF_STATE).apply();
+            new KittyBridge(this).state("{\"v\":2,\"screen\":\"login\",\"kitty\":\"rere\"}");
+            android.view.View rootHint = KittyWidget.build(this).apply(this, new android.widget.FrameLayout(this));
+            android.widget.TextView hintView = rootHint.findViewById(R.id.widget_status);
+            String hint = hintView == null ? "" : String.valueOf(hintView.getText());
+            boolean hintOk = hint.equals(getString(R.string.widget_need_login));
+            android.util.Log.i("KittySelfTest", hintOk ? "WIDGET-HINT-OK" : "WIDGET-HINT-BAD " + hint);
+            // возвращаем то, что было: self-тест не должен стирать настоящий снимок
+            android.content.SharedPreferences.Editor back = prefs.edit().putString(KittyBridge.PREF_SCREEN, savedScreen);
+            if (savedState == null) back.remove(KittyBridge.PREF_STATE);
+            else back.putString(KittyBridge.PREF_STATE, savedState);
+            back.apply();
+
             // окошко картинки героя: мост heroPic → prefs → ImageView в виджете
             android.graphics.Bitmap tiny = android.graphics.Bitmap.createBitmap(
                     16, 16, android.graphics.Bitmap.Config.ARGB_8888);
@@ -165,6 +193,20 @@ public class MainActivity extends Activity {
      */
     private void nudgeSite() {
         web.evaluateJavascript("try{window.dispatchEvent(new Event('focus'));}catch(e){}", null);
+    }
+
+    /**
+     * Спрашиваем у странички, видит ли она мост. Ответ уходит в logcat (BRIDGE-OK/BRIDGE-MISSING),
+     * и smoke-проверка сборки его требует: мёртвый мост больше не доедет до релиза.
+     */
+    private void checkBridge() {
+        web.evaluateJavascript(BRIDGE_PROBE_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                String answer = value == null ? "" : value.replace("\"", "").trim();
+                Log.i(TAG, "js bridge: " + (answer.isEmpty() ? "BRIDGE-MISSING" : answer));
+            }
+        });
     }
 
     /** Self-тест приходит action'ом app.goodkitty.points.SELFTEST — смотрим и тут, и в onNewIntent. */
@@ -232,6 +274,10 @@ public class MainActivity extends Activity {
                 }
                 tintSystemBars();
                 askNotificationPermission();
+                // сайт открылся — виджет узнает, что приложение не «заброшено»: если снимка
+                // почему-то нет, он скажет «войди в приложение», а не «открой приложение»
+                KittyBridge.markOpened(this);
+                checkBridge();
                 nudgeSite();
             }
             CookieManager.getInstance().flush();

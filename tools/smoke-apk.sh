@@ -80,6 +80,34 @@ case "$chain" in
   *) bad "виджет-цепочка" "снимок не дошёл до виджета: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
 esac
 
+# подсказка на пустом виджете: снимка нет, сайт сказал «показан вход» — виджет просит войти,
+# а не повторяет «открой приложение» (именно эта строка и путала котика: он открывал, а ничего)
+hint="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-HINT-OK' | tr -d '\r')"
+hint_bad="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep 'WIDGET-HINT-BAD' | head -n 1 | tr -d '\r')"
+case "$hint" in
+  [1-9]*) note "виджет-подсказка" "пустой виджет просит войти, а не «открой приложение»" ;;
+  *) bad "виджет-подсказка" "подсказка на пустом виджете не та: ${hint_bad:-нет строки WIDGET-HINT в logcat}" ;;
+esac
+
+# мост целиком: приложение спрашивает у самой странички, видит ли она window.KittyBridge.
+# Раньше это не проверялось нигде — мёртвый мост уезжал в релиз, а виджет молчал.
+bridge="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep -c 'js bridge: BRIDGE-OK' | tr -d '\r')"
+bridge_log="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep 'js bridge' | tail -n 2 | tr -d '\r')"
+case "$bridge" in
+  [1-9]*) note "мост" "сайт видит window.KittyBridge: снимок, уведомления и вибрация доедут" ;;
+  *) bad "мост" "сайт не увидел мост: ${bridge_log:-в logcat нет строки «js bridge»}" ;;
+esac
+
+# и сайт правда шлёт снимок: на эмуляторе вход не выполнен, поэтому ждём подсказку об экране —
+# она приходит тем же путём, что и очки (KittyBridge.state → prefs). Нет её — значит сайт
+# с приложением не разговаривает, и виджет останется пустым.
+push="$(adb logcat -d -s GoodKitty:V 2>/dev/null | grep -c 'widget screen' | tr -d '\r')"
+push_log="$(adb logcat -d -s GoodKitty:V 2>/dev/null | tail -n 6 | tr -d '\r')"
+case "$push" in
+  [1-9]*) note "сайт-снимок" "сайт сам прислал состояние для виджета (KittyBridge.state дошёл)" ;;
+  *) bad "сайт-снимок" "сайт не прислал состояние: виджет останется с «открой приложение»%0A${push_log}" ;;
+esac
+
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.
 # Проверяем, что метод действительно попал в код приложения — иначе отклик будет немым.
 # (На эмуляторе мотора обычно нет, поэтому проверить сам толчок нельзя — смотрим в classes.dex.)

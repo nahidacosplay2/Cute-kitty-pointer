@@ -7,7 +7,7 @@ import {
 } from './auth-flow.js';
 import { CONFIG, PROFILES, SITE_BASE, STICKERS, asset } from './config.js';
 import { linkProblem, openBook, profileMemory } from './connection.js';
-import { appHeroPic, appNotify, appState, hasAppBridge } from './bridge.js';
+import { appHeroPic, appNotify, appScreen, appState, hasAppBridge } from './bridge.js';
 import { now, syncClock } from './core/clock.js';
 import { cryptoAvailable } from './core/crypto.js';
 import { ApiError, readVault } from './core/github.js';
@@ -101,6 +101,9 @@ async function start() {
 
 function showLogin() {
   document.title = baseTitle;
+  // виджет на домашнем экране: пароль ещё не введён — пусть скажет «войди в приложение»,
+  // а не глухое «открой приложение» (котик-то его уже открыл)
+  appScreen('login', me);
   const view = loginView({
     me,
     onSubmit: async (password, remember) => {
@@ -130,6 +133,7 @@ function showLogin() {
 // ============================================================ главная
 
 async function enter({ vk, signKey, userKey }, { greet }) {
+  appScreen('app', me);
   const [keys, verifyKeys] = await Promise.all([deriveAppKeys(vk), loadVerifyKeys()]);
   const session = { me, keys, signKey, verifyKeys };
 
@@ -702,6 +706,7 @@ function pushAppState(state) {
         seenAt: 0,
         coolEnd: 0,
         fresh: (state.fresh?.pics ?? 0) + (state.fresh?.lines ?? 0),
+        kitty: me,
         mode: state.mode,
         at: Date.now(),
       });
@@ -723,6 +728,7 @@ function pushSnapshot(state) {
     coolEnd: left > 0 ? Date.now() + left : 0,
     // сколько подарков ещё не посмотрели: виджет покажет огонёк «там новое»
     fresh: (state.fresh?.pics ?? 0) + (state.fresh?.lines ?? 0),
+    kitty: me,        // чья это страничка: виджет одевается под профиль (murk — ночь, rere — пастель)
     mode: state.mode,
     at: Date.now(),
   });
@@ -1440,6 +1446,7 @@ function logout(state, { toastText = T.bye, icon = '👋' } = {}) {
 }
 
 show(bootView());
+appScreen('boot', me); // страничка открылась в приложении: виджет поймёт, что его уже открыли
 start().catch((err) => {
   console.error(err);
   show(h('div', { class: 'boot' },

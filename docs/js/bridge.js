@@ -49,6 +49,21 @@ export function appHeroPic(base64) {
   } catch { /* приложение закрылось — ну и ладно */ }
 }
 
+/**
+ * Какой экран сейчас открыт в приложении: 'choose' (выбор котика), 'login' (вход по паролю)
+ * или 'app' (своя страничка). Сам по себе снимком не считается — очков в нём нет, — но по нему
+ * виджет понимает, почему он ещё пустой: «войди в приложение» вместо «открой приложение».
+ * @param name  'choose' | 'login' | 'app'
+ * @param kitty 'murk' | 'rere' — чья страничка открыта (виджет оденется под профиль)
+ */
+export function appScreen(name, kitty) {
+  const state = bridge()?.state;
+  if (typeof state !== 'function' || !name) return;
+  try {
+    state(JSON.stringify({ v: 2, screen: String(name), kitty: kitty ? String(kitty) : undefined, at: Date.now() }));
+  } catch { /* приложение закрылось — молча пропускаем */ }
+}
+
 /** Снимок для виджета: приложение сохранит его и перерисует виджет. */
 export function appState(snapshot) {
   const state = bridge()?.state;

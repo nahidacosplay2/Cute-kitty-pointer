@@ -797,9 +797,12 @@ test('раунд 12: виджет не падает, а страница цен�
   const murk = readFileSync(new URL('../docs/css/theme-murk.css', import.meta.url), 'utf8');
   const rere = readFileSync(new URL('../docs/css/theme-rere.css', import.meta.url), 'utf8');
 
-  // виджет: неожиданное исключение не убивает плашку launchera — отдаём пустую заготовку
+  // виджет: неожиданное исключение не убивает плашку launchera — но и не затирает её пустотой
   assert.ok(/static void update\(Context context\) \{\n        try \{/.test(widget), 'update обёрнут в try');
-  assert.ok(widget.includes('new RemoteViews(context.getPackageName(), R.layout.widget_kitty)'), 'фолбэк: пустой макет');
+  const update = widget.slice(widget.indexOf('static void update(Context context)'), widget.indexOf('static RemoteViews build(Context context)'));
+  assert.ok(!update.includes('new RemoteViews('),
+    'при сбое виджет не подменяется пустой заготовкой (иначе «открой приложение» навсегда)');
+  assert.ok(widget.includes('PREF_OPENED'), 'виджет знает, что приложение открывали');
   assert.ok(/static RemoteViews build\(Context context\)/.test(widget) && !widget.includes('private static RemoteViews build'), 'build виден self-тесту');
 
   // CI теперь надувает макет ровно как launcher — битая разметка не доедет до релиза
@@ -887,8 +890,11 @@ test('раунд 15: виджет одевается под профиль, ув
   const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
   const text = readFileSync(new URL('../docs/js/text.js', import.meta.url), 'utf8');
 
-  // тема виджета следует профилю: murk — ночь, rere — пастель
-  assert.ok(widget.includes('"murk".equals(mode)') && widget.includes('data.optString("mode", "")'), 'виджет читает профиль из снимка');
+  // тема виджета следует профилю: murk — ночь, rere — пастель.
+  // Раньше сюда попадало поле mode — это про хранилище (shared/demo/…), а не про котика,
+  // поэтому ночная тема не включалась никогда; теперь сайт шлёт kitty.
+  assert.ok(widget.includes('"murk".equals(kitty)') && widget.includes('PREF_KITTY'), 'виджет читает профиль из снимка');
+  assert.ok(app.includes('kitty: me'), 'сайт шлёт, чья это страничка');
   assert.ok(widget.includes('setBackgroundResource') && widget.includes('R.drawable.widget_bg_night'), 'ночная карточка подставляется');
   assert.ok(widget.includes('widget_cat_night') && widget.includes('widget_star_night') && widget.includes('widget_chip_night'), 'ночной декор на месте');
   for (const id of ['widget_title', 'widget_colon', 'widget_cat', 'widget_star']) {
@@ -941,4 +947,76 @@ test('раунд 16: в виджете окошко с картинкой гер
   // CI: self-тест и smoke следят за окошком
   assert.ok(main.includes('WIDGET-PIC-OK') && main.includes('heroPic('), 'self-тест гоняет картинку');
   assert.ok(smoke.includes('WIDGET-PIC-OK') && smoke.includes('виджет-картинка'), 'smoke следит за окошком');
+});
+
+test('раунд 17: виджет не молчит — знает, что приложение открывали, и мост проверяется в CI', async () => {
+  const bridge = readFileSync(new URL('../android/src/app/goodkitty/points/KittyBridge.java', import.meta.url), 'utf8');
+  const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
+  const provider = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidgetProvider.java', import.meta.url), 'utf8');
+  const manifest = readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8');
+  const strings = readFileSync(new URL('../android/res/values/strings.xml', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+  const workflow = readFileSync(new URL('../.github/workflows/apk.yml', import.meta.url), 'utf8');
+  const jsBridge = readFileSync(new URL('../docs/js/bridge.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+  const landing = readFileSync(new URL('../docs/js/landing.js', import.meta.url), 'utf8');
+
+  // 1. сайт рассказывает, какой экран открыт — иначе виджет не отличит «не открывали»
+  //    от «открывали, но вход не выполнен», и котик видит глухое «открой приложение»
+  assert.ok(jsBridge.includes('export function appScreen(name, kitty)'), 'мост умеет подсказывать экран');
+  assert.ok(app.includes("appScreen('login', me)"), 'страница входа сообщает о себе');
+  assert.ok(app.includes("appScreen('app', me)"), 'своя страничка сообщает о себе');
+  assert.ok(app.includes("appScreen('boot', me)"), 'загрузка странички сообщает о себе');
+  assert.ok(landing.includes("appScreen('choose')"), 'выбор котика сообщает о себе');
+
+  // 2. подсказка не стирает последние очки: полный снимок и «какой экран» — разные вещи
+  assert.ok(bridge.includes('data.has("my") && data.has("their")'), 'полный снимок отличается от подсказки');
+  assert.ok(/else \{[\s\S]{0,400}?putString\(PREF_SCREEN, screen\)/.test(bridge), 'подсказка пишется отдельно от снимка');
+  assert.ok(bridge.includes('static void markOpened(Context context)') && bridge.includes('PREF_OPENED'),
+    'приложение само отмечает, что страничку открывали');
+
+  // 3. виджет говорит, что делать: войти / выбрать котика / подождать — вместо «открой приложение»
+  for (const key of ['widget_need_login', 'widget_need_choose', 'widget_counting', 'widget_opened', 'widget_names_opened']) {
+    assert.ok(strings.includes(`name="${key}"`), 'подпись в словаре: ' + key);
+    assert.ok(widget.includes('R.string.' + key), 'виджет её использует: ' + key);
+  }
+  assert.ok(widget.includes('boolean opened'), 'виджет учитывает, что приложение открывали');
+
+  // 4. мост проверяется на настоящей страничке прямо в сборке (раньше — нигде)
+  assert.ok(main.includes('BRIDGE_PROBE_JS') && main.includes("'BRIDGE-OK'"), 'приложение спрашивает у странички про мост');
+  assert.ok(main.includes('KittyBridge.markOpened(this)'), 'открытие странички отмечается');
+  assert.ok(main.includes('WIDGET-HINT-OK'), 'self-тест проверяет подсказку на пустом виджете');
+  assert.ok(smoke.includes('js bridge: BRIDGE-OK') && smoke.includes('сайт не увидел мост'), 'smoke требует живой мост');
+  assert.ok(smoke.includes("grep -c 'widget screen'") && smoke.includes('сайт не прислал состояние'),
+    'smoke требует, чтобы сайт сам прислал состояние');
+  assert.ok(smoke.includes('WIDGET-HINT-OK'), 'smoke следит за подсказкой');
+
+  // 5. ключ подписи больше не одноразовый: иначе обновление = удалить и поставить заново,
+  //    а вместе с приложением стирались данные виджета (он снова «открой приложение»)
+  assert.ok(workflow.includes('uses: actions/cache@v4') && workflow.includes('kitty-signing-key-v1'), 'ключ подписи живёт в кэше');
+  assert.ok(workflow.includes('refs/heads/main'), 'новый постоянный ключ создаёт только основная ветка');
+
+  // 6. отсчёт виджета переживает перезагрузку и обновление приложения
+  assert.ok(manifest.includes('RECEIVE_BOOT_COMPLETED') && manifest.includes('MY_PACKAGE_REPLACED'), 'вещания объявлены');
+  assert.ok(provider.includes('ACTION_MY_PACKAGE_REPLACED') && provider.includes('ACTION_BOOT_COMPLETED'), 'приёмник их ловит');
+  assert.ok(/public void onUpdate\([\s\S]{0,120}?arm\(context\)/.test(provider), 'будильник ставится и при повторном добавлении');
+
+  // 7. поведение моста: appScreen реально зовёт state с подсказкой, без очков
+  const { appScreen } = await import('../docs/js/bridge.js');
+  const calls = [];
+  globalThis.KittyBridge = { state: (json) => calls.push(JSON.parse(json)) };
+  try {
+    appScreen('login', 'murk');
+    appScreen('choose');
+    assert.equal(calls.length, 2, 'подсказки дошли до приложения');
+    assert.equal(calls[0].screen, 'login');
+    assert.equal(calls[0].kitty, 'murk');
+    assert.equal(calls[0].my, undefined, 'в подсказке нет очков — значит, они не затираются');
+    assert.equal(calls[1].screen, 'choose');
+    globalThis.KittyBridge = { state() { throw new Error('boom'); } };
+    assert.doesNotThrow(() => appScreen('login'), 'упавший мост не роняет страничку');
+  } finally {
+    delete globalThis.KittyBridge;
+  }
 });
