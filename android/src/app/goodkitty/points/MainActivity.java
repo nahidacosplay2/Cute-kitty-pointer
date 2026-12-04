@@ -111,19 +111,22 @@ public class MainActivity extends Activity {
      */
     private void widgetSelfTest() {
         try {
+            // apply() не прикрепляет вид к родителю (inflate с attachToRoot=false),
+            // поэтому надутый корень берём из возвращаемого значения
             android.widget.FrameLayout host = new android.widget.FrameLayout(this);
-            KittyWidget.build(this).apply(this, host);
-            android.util.Log.i("KittySelfTest", "WIDGET-INFLATE-OK child=" + host.getChildCount());
+            android.view.View root = KittyWidget.build(this).apply(this, host);
+            int child = root instanceof android.view.ViewGroup
+                    ? ((android.view.ViewGroup) root).getChildCount() : 0;
+            android.util.Log.i("KittySelfTest", "WIDGET-INFLATE-OK child=" + child);
 
             // вся цепочка целиком: сайт → мост KittyBridge.state → SharedPreferences →
             // макет виджета с именами и огоньком «там новое». Ловим случай, когда снимок
             // сохраняется, но виджет его не показывает (или наоборот).
             new KittyBridge(this).state("{\"v\":1,\"my\":3,\"their\":5,\"myName\":\"Арис\","
                     + "\"theirName\":\"Ибуки\",\"online\":true,\"seenAt\":0,\"coolEnd\":0,\"fresh\":2}");
-            android.widget.FrameLayout host2 = new android.widget.FrameLayout(this);
-            KittyWidget.build(this).apply(this, host2);
-            android.widget.TextView names = host2.findViewById(R.id.widget_names);
-            android.widget.TextView freshPill = host2.findViewById(R.id.widget_fresh);
+            android.view.View root2 = KittyWidget.build(this).apply(this, new android.widget.FrameLayout(this));
+            android.widget.TextView names = root2.findViewById(R.id.widget_names);
+            android.widget.TextView freshPill = root2.findViewById(R.id.widget_fresh);
             String got = names == null ? "" : String.valueOf(names.getText());
             boolean chain = got.contains("Арис") && got.contains("Ибуки")
                     && freshPill != null && freshPill.getVisibility() == android.view.View.VISIBLE;

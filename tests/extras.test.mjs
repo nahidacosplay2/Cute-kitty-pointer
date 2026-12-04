@@ -790,7 +790,7 @@ test('раунд 12: виджет не падает, а страница цен�
   // на домашнем экране («не удаётся загрузить виджет») — в макете его быть не должно
   assert.ok(!/<View[\s>]/.test(layout), 'в макете виджета нет голого View');
   for (const tag of layout.match(/<([A-Z][A-Za-z.]*)/g) || []) {
-    assert.ok(['<LinearLayout', '<TextView', '<ImageView'].includes(tag), 'в макете только классы из белого списка: ' + tag);
+    assert.ok(['<FrameLayout', '<LinearLayout', '<TextView', '<ImageView'].includes(tag), 'в макете только классы из белого списка: ' + tag);
   }
   const appCss = readFileSync(new URL('../docs/css/app.css', import.meta.url), 'utf8');
   const landing = readFileSync(new URL('../docs/css/landing.css', import.meta.url), 'utf8');
@@ -848,4 +848,33 @@ test('раунд 13: шапка не растягивает экран, видж
   // CI проверяет всю цепочку: мост → prefs → тексты виджета
   assert.ok(main.includes('WIDGET-STATE-OK') && main.includes('new KittyBridge(this).state('), 'self-тест гоняет цепочку снимка');
   assert.ok(smoke.includes('WIDGET-STATE-OK') && smoke.includes('виджет-цепочка'), 'smoke следит за цепочкой');
+});
+
+test('раунд 14: виджет-открытка — пастель, котик с румянцем, искорка и сердечко', () => {
+  const layout = readFileSync(new URL('../android/res/layout/widget_kitty.xml', import.meta.url), 'utf8');
+  const bg = readFileSync(new URL('../android/res/drawable/widget_bg_cute.xml', import.meta.url), 'utf8');
+  const cat = readFileSync(new URL('../android/res/drawable/widget_cat.xml', import.meta.url), 'utf8');
+  const star = readFileSync(new URL('../android/res/drawable/widget_star.xml', import.meta.url), 'utf8');
+  const heart = readFileSync(new URL('../android/res/drawable/widget_heart.xml', import.meta.url), 'utf8');
+  const chip = readFileSync(new URL('../android/res/drawable/widget_chip.xml', import.meta.url), 'utf8');
+
+  // карточка-открытка: пастельный градиент, скругления, розовая обводка
+  assert.ok(layout.includes('android:background="@drawable/widget_bg_cute"'), 'карточка виджета пастельная');
+  assert.ok(bg.includes('#FFFDF8') && bg.includes('#FFE6F0') && bg.includes('#FFC9DD'), 'градиент и обводка на месте');
+  assert.ok(bg.includes('android:radius="26dp"'), 'уголки скруглены');
+
+  // котик, искорка и сердечко — векторные, чтобы быть crisp на любом экране
+  assert.ok(layout.includes('@drawable/widget_cat') && layout.includes('@drawable/widget_star') && layout.includes('@drawable/widget_heart'), 'декор в макете');
+  assert.ok(cat.includes('#FFC9DD') && cat.includes('#FFF6EC'), 'мордочка кремовая с румянцем');
+  assert.ok(/q3\.5,-4\.5 7,0/.test(cat), 'счастливые глазки-дуги');
+  assert.ok(star.includes('#FFD84A') && heart.includes('#FF8FB1'), 'искорка и сердечко в цвет');
+
+  // очки стали розово-медовыми, пилюля таймера — мягче
+  assert.ok(layout.includes('#FF6FA5') && layout.includes('#FFB03A'), 'очки розовые и медовые');
+  assert.ok(chip.includes('#FFE08A'), 'пилюля таймера медовая');
+
+  // все id прежние — Java-код виджета не менялся
+  for (const id of ['widget_root', 'widget_dot', 'widget_my', 'widget_their', 'widget_names', 'widget_status', 'widget_cool', 'widget_fresh']) {
+    assert.ok(layout.includes('@+id/' + id), 'id на месте: ' + id);
+  }
 });
