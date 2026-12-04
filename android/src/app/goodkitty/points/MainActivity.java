@@ -133,6 +133,20 @@ public class MainActivity extends Activity {
             android.util.Log.i("KittySelfTest", chain
                     ? "WIDGET-STATE-OK names=" + got
                     : "WIDGET-STATE-BAD names=" + got + " fresh=" + freshPill);
+
+            // окошко картинки героя: мост heroPic → prefs → ImageView в виджете
+            android.graphics.Bitmap tiny = android.graphics.Bitmap.createBitmap(
+                    16, 16, android.graphics.Bitmap.Config.ARGB_8888);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            tiny.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bos);
+            new KittyBridge(this).heroPic(android.util.Base64.encodeToString(
+                    bos.toByteArray(), android.util.Base64.NO_WRAP));
+            android.view.View root3 = KittyWidget.build(this).apply(this, new android.widget.FrameLayout(this));
+            android.widget.ImageView picView = root3.findViewById(R.id.widget_pic);
+            boolean picOk = picView != null
+                    && picView.getVisibility() == android.view.View.VISIBLE
+                    && picView.getDrawable() != null;
+            android.util.Log.i("KittySelfTest", picOk ? "WIDGET-PIC-OK" : "WIDGET-PIC-BAD");
         } catch (Throwable t) {
             // одной строкой: класс и сообщение всей цепочки причин + верхние кадры —
             // так аннотация CI сразу показывает, что именно отвалилось

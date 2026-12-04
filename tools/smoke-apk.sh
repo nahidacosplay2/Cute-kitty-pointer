@@ -67,6 +67,12 @@ case "$inflate" in
   [1-9]*) note "виджет-макет" "RemoteViews надут в процессе приложения: макет виджета жив" ;;
   *) bad "виджет-макет" "макет виджета не надут: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
 esac
+# окошко картинки: мост KittyBridge.heroPic → prefs → ImageView виджета
+picok="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-PIC-OK' | tr -d '\r')"
+case "$picok" in
+  [1-9]*) note "виджет-картинка" "окошко героя получает картинку через мост и показывает её" ;;
+  *) bad "виджет-картинка" "картинка героя не дошла до окошка: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
+esac
 # цепочка снимка: мост KittyBridge.state → SharedPreferences → тексты виджета (имена и огонёк)
 chain="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-STATE-OK' | tr -d '\r')"
 case "$chain" in

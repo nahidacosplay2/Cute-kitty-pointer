@@ -120,6 +120,17 @@
                 android:layout_height="15dp"
                 android:layout_marginStart="8dp"
                 android:src="@drawable/widget_heart" />
+
+            <!-- окошко с картинкой героя: приходит с сайта и листается вместе с персонажем -->
+            <ImageView
+                android:id="@+id/widget_pic"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/widget_photo_frame"
+                android:padding="3dp"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
         </LinearLayout>
 
         <TextView

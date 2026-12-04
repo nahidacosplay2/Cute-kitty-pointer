@@ -104,6 +104,22 @@ final class KittyWidget {
             views.setViewVisibility(R.id.widget_fresh, View.GONE);
         }
 
+        // окошко с картинкой героя: приходит с сайта base64-ом и меняется вместе с персонажем
+        String pic = KittyBridge.prefs(context).getString(KittyBridge.PREF_PIC, null);
+        if (pic != null) {
+            try {
+                byte[] bytes = android.util.Base64.decode(pic, android.util.Base64.DEFAULT);
+                android.graphics.Bitmap bmp =
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp != null) {
+                    views.setImageViewBitmap(R.id.widget_pic, bmp);
+                    views.setViewVisibility(R.id.widget_pic, View.VISIBLE);
+                }
+            } catch (RuntimeException | OutOfMemoryError e) {
+                // кривой base64 или совсем нет памяти — остаёмся без окошка
+            }
+        }
+
         // виджет одевается под профиль хозяйки: murk — неоновая ночь, rere — пастельная открытка
         final boolean night = "murk".equals(mode);
         views.setInt(R.id.widget_root, "setBackgroundResource",
@@ -114,6 +130,8 @@ final class KittyWidget {
                 night ? R.drawable.widget_star_night : R.drawable.widget_star);
         views.setInt(R.id.widget_cool, "setBackgroundResource",
                 night ? R.drawable.widget_chip_night : R.drawable.widget_chip);
+        views.setInt(R.id.widget_pic, "setBackgroundResource",
+                night ? R.drawable.widget_photo_frame_night : R.drawable.widget_photo_frame);
         views.setTextColor(R.id.widget_title, night ? 0xFF9DF4FF : 0xFFE75480);
         views.setTextColor(R.id.widget_names, night ? 0xFF8FA6E8 : 0xFFB589A6);
         views.setTextColor(R.id.widget_my, night ? 0xFFFFFFFF : 0xFFFF6FA5);

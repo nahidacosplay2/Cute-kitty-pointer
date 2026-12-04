@@ -23,7 +23,9 @@ import org.json.JSONArray;
 public class KittyBridge {
     static final String PREFS = "kitty_widget";
     static final String PREF_STATE = "state";
+    static final String PREF_PIC = "hero_pic";
     private static final int MAX_JSON = 8000;
+    private static final int MAX_PIC_B64 = 400_000; // квадрат 224px в JPEG весит гораздо меньше
     private static final int MAX_STEPS = 12;      // столько кусочков узора вибрации примем
     private static final long MAX_STEP_MS = 2000; // каждый — не длиннее двух секунд
 
@@ -109,6 +111,17 @@ public class KittyBridge {
         } catch (RuntimeException | org.json.JSONException e) {
             return null;
         }
+    }
+
+    /**
+     * Картинка героя для окошка в виджете: base64-JPEG, сайт шлёт её при каждой смене
+     * персонажа. Сохраняем и сразу перерисовываем виджет.
+     */
+    @JavascriptInterface
+    public void heroPic(String base64) {
+        if (base64 == null || base64.isEmpty() || base64.length() > MAX_PIC_B64) return;
+        prefs(context).edit().putString(PREF_PIC, base64).apply();
+        KittyWidget.update(context);
     }
 
     @JavascriptInterface

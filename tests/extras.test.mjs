@@ -905,3 +905,40 @@ test('раунд 15: виджет одевается под профиль, ув
   assert.ok(text.includes('mileNews:') && text.includes('missNews:') && text.includes('mileText:') && text.includes('missText:'), 'подписи в словаре');
   assert.ok(notify.includes('"gift".equals(kind)') && notify.includes('"star".equals(kind)') && notify.includes('"miss".equals(kind)'), 'огоньки под настроение');
 });
+
+test('раунд 16: в виджете окошко с картинкой героя, меняется вместе с персонажем', () => {
+  const bridge = readFileSync(new URL('../android/src/app/goodkitty/points/KittyBridge.java', import.meta.url), 'utf8');
+  const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../android/res/layout/widget_kitty.xml', import.meta.url), 'utf8');
+  const smoke = readFileSync(new URL('../tools/smoke-apk.sh', import.meta.url), 'utf8');
+  const jsBridge = readFileSync(new URL('../docs/js/bridge.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+
+  // мост: новый метод heroPic с аннотацией и ограничением размера
+  assert.ok(bridge.includes('@JavascriptInterface') && bridge.includes('public void heroPic(String base64)'), 'метод моста heroPic');
+  // аннотация не повторяется дважды подряд и есть у каждого метода моста
+  assert.ok(!bridge.includes('@JavascriptInterface' + String.fromCharCode(10) + '    @JavascriptInterface'), 'без дубля аннотаций');
+  assert.ok(!/\*\/[\s\S]{0,200}?\*\/[\s\S]{0,40}?@JavascriptInterface[\s\S]{0,40}?@JavascriptInterface/.test(bridge), 'аннотация не стоит дважды');
+  for (const m of ['notify(String kind', 'buzz(String pattern', 'heroPic(String base64', 'state(String json)']) {
+    const at = bridge.indexOf('public void ' + m.slice(0, m.indexOf('(')) + '(');
+    const before = bridge.slice(Math.max(0, at - 60), at);
+    assert.ok(before.includes('@JavascriptInterface'), 'аннотация у метода ' + m);
+  }
+  assert.ok(bridge.includes('MAX_PIC_B64') && bridge.includes('PREF_PIC'), 'base64 хранится в prefs с лимитом');
+
+  // виджет: декодирует и вставляет битмап, прячет окошко пока картинки нет
+  assert.ok(widget.includes('setImageViewBitmap(R.id.widget_pic') && widget.includes('BitmapFactory.decodeByteArray'), 'битмап встаёт в окошко');
+  assert.ok(layout.includes('@+id/widget_pic') && layout.includes('android:visibility="gone"'), 'окошко есть и по умолчанию спрятано');
+  assert.ok(layout.includes('android:scaleType="centerCrop"'), 'обрезка по окошку');
+  assert.ok(widget.includes('widget_photo_frame_night'), 'рамка полароида под тему');
+
+  // сайт: режет до квадрата и шлёт при каждой смене героя, повторно не шлёт
+  assert.ok(jsBridge.includes('export function appHeroPic(base64)'), 'мост в bridge.js');
+  assert.ok(app.includes('const HERO_PIC_PX = 224') && app.includes("toDataURL('image/jpeg'"), 'квадрат 224px в JPEG');
+  assert.ok(app.includes('state.picSentSrc === src') && app.includes('pushHeroPic(state, pick.src)'), 'отправка при смене героя, без повторов');
+
+  // CI: self-тест и smoke следят за окошком
+  assert.ok(main.includes('WIDGET-PIC-OK') && main.includes('heroPic('), 'self-тест гоняет картинку');
+  assert.ok(smoke.includes('WIDGET-PIC-OK') && smoke.includes('виджет-картинка'), 'smoke следит за окошком');
+});

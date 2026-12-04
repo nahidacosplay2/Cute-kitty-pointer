@@ -37,6 +37,18 @@ export function appBuzz(pattern) {
   }
 }
 
+/**
+ * Картинка героя для окошка в виджете: base64-JPEG (сайт сам обрежет до квадрата).
+ * Приложение положит её в ImageView виджета — и она сменится вместе с персонажем.
+ */
+export function appHeroPic(base64) {
+  const heroPic = bridge()?.heroPic;
+  if (typeof heroPic !== 'function') return;
+  try {
+    heroPic(String(base64));
+  } catch { /* приложение закрылось — ну и ладно */ }
+}
+
 /** Снимок для виджета: приложение сохранит его и перерисует виджет. */
 export function appState(snapshot) {
   const state = bridge()?.state;
