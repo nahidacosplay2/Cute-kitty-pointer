@@ -144,6 +144,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Тормошим сайт: страничка слушает window focus и по нему шлёт снимок для виджета.
+     * Даже если WebView сам не выстрелит focus/visibilitychange (старые прошивки,
+     * сонный телефон), виджет освежится при каждом открытии приложения.
+     */
+    private void nudgeSite() {
+        web.evaluateJavascript("try{window.dispatchEvent(new Event('focus'));}catch(e){}", null);
+    }
+
     /** Self-тест приходит action'ом app.goodkitty.points.SELFTEST — смотрим и тут, и в onNewIntent. */
     private void maybeSelfTest(Intent intent) {
         if (intent != null && "app.goodkitty.points.SELFTEST".equals(intent.getAction())) {
@@ -209,6 +218,7 @@ public class MainActivity extends Activity {
                 }
                 tintSystemBars();
                 askNotificationPermission();
+                nudgeSite();
             }
             CookieManager.getInstance().flush();
         }
@@ -407,6 +417,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         web.onResume();
+        nudgeSite();
         if (showingOffline) {
             // котик вернулся в приложение — проверяем связь сразу
             retryNo = 0;

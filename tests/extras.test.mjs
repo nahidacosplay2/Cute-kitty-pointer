@@ -878,3 +878,30 @@ test('раунд 14: виджет-открытка — пастель, коти�
     assert.ok(layout.includes('@+id/' + id), 'id на месте: ' + id);
   }
 });
+
+test('раунд 15: виджет одевается под профиль, уведомлений больше, снимок не теряется', () => {
+  const widget = readFileSync(new URL('../android/src/app/goodkitty/points/KittyWidget.java', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../android/src/app/goodkitty/points/MainActivity.java', import.meta.url), 'utf8');
+  const notify = readFileSync(new URL('../android/src/app/goodkitty/points/KittyNotify.java', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('../android/res/layout/widget_kitty.xml', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../docs/js/app.js', import.meta.url), 'utf8');
+  const text = readFileSync(new URL('../docs/js/text.js', import.meta.url), 'utf8');
+
+  // тема виджета следует профилю: murk — ночь, rere — пастель
+  assert.ok(widget.includes('"murk".equals(mode)') && widget.includes('data.optString("mode", "")'), 'виджет читает профиль из снимка');
+  assert.ok(widget.includes('setBackgroundResource') && widget.includes('R.drawable.widget_bg_night'), 'ночная карточка подставляется');
+  assert.ok(widget.includes('widget_cat_night') && widget.includes('widget_star_night') && widget.includes('widget_chip_night'), 'ночной декор на месте');
+  for (const id of ['widget_title', 'widget_colon', 'widget_cat', 'widget_star']) {
+    assert.ok(layout.includes('@+id/' + id), 'id для перекраски: ' + id);
+  }
+
+  // снимок не теряется: try/catch с урезанным фолбэком + приложение тормошит сайт при входе
+  const push = app.slice(app.indexOf('function pushAppState'), app.indexOf('function pushSnapshot'));
+  assert.ok(push.includes('catch') && push.includes('appState({'), 'фолбэк-снимок при любой причуде');
+  assert.ok(main.includes('nudgeSite()') && main.includes("dispatchEvent(new Event('focus'))"), 'приложение тормошит сайт при входе и загрузке');
+
+  // уведомления разнообразнее: юбилей воспоминаний, «скучаем», цвета огоньков
+  assert.ok(app.includes("appNotify('star', T.mileNews(") && app.includes("appNotify('miss', T.missNews("), 'новые события шлются');
+  assert.ok(text.includes('mileNews:') && text.includes('missNews:') && text.includes('mileText:') && text.includes('missText:'), 'подписи в словаре');
+  assert.ok(notify.includes('"gift".equals(kind)') && notify.includes('"star".equals(kind)') && notify.includes('"miss".equals(kind)'), 'огоньки под настроение');
+});
