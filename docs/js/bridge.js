@@ -54,19 +54,50 @@ export function appHeroPic(base64) {
 }
 
 /**
+ * Отправляет подсказку об экране. → true, если приложение её приняло.
+ * В браузере моста нет — молчим, это нормально. А если мост есть, но не отвечает,
+ * говорим об этом в консоль: приложение пишет такие ошибки в свой журнал (logcat),
+ * и тогда видно, где именно порвалась цепочка «сайт → виджет».
+ */
+function sendScreen(screen, kitty) {
+  const kittyBridge = bridge();
+  if (!kittyBridge) return false; // обычный браузер
+  const state = kittyBridge.state;
+  if (typeof state !== 'function') {
+    console.warn('kitty bridge: у моста нет state — виджет не узнает про экран', screen);
+    return false;
+  }
+  try {
+    state(JSON.stringify({ v: 2, screen, kitty: kitty || undefined, at: Date.now() }));
+    return true;
+  } catch (err) {
+    console.warn('kitty bridge: state упал —', err && err.message ? err.message : err);
+    return false;
+  }
+}
+
+/** Какой экран показан сейчас — чтобы повторить подсказку по «толчку» из приложения. */
+let currentScreen = null;
+
+/**
  * Какой экран сейчас открыт в приложении: 'choose' (выбор котика), 'login' (вход по паролю)
  * или 'app' (своя страничка). Сам по себе снимком не считается — очков в нём нет, — но по нему
  * виджет понимает, почему он ещё пустой: «войди в приложение» вместо «открой приложение».
- * @param name  'choose' | 'login' | 'app'
+ * @param name  'choose' | 'login' | 'boot' | 'app'
  * @param kitty 'murk' | 'rere' — чья страничка открыта (виджет оденется под профиль)
  */
 export function appScreen(name, kitty) {
-  const state = bridge()?.state;
-  if (typeof state !== 'function' || !name) return;
-  try {
-    state(JSON.stringify({ v: 2, screen: String(name), kitty: kitty ? String(kitty) : undefined, at: Date.now() }));
-  } catch { /* приложение закрылось — молча пропускаем */ }
+  if (!name) return;
+  currentScreen = { screen: String(name), kitty: kitty ? String(kitty) : null };
+  sendScreen(currentScreen.screen, currentScreen.kitty);
 }
+
+// Приложение тормошит страничку событием focus при каждом открытии и после загрузки
+// (см. MainActivity.nudgeSite). Первая подсказка может не дойти — в этот момент страничка
+// ещё грузится, — поэтому повторяем её на толчок: тогда виджет точно узнает про вход.
+globalThis.addEventListener?.('focus', () => {
+  if (currentScreen) sendScreen(currentScreen.screen, currentScreen.kitty);
+});
 
 /** Снимок для виджета: приложение сохранит его и перерисует виджет. */
 export function appState(snapshot) {
