@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ночная карточка виджета под тему murk: глубокое небо с неоновой обводкой. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="linear" android:angle="135"
+        android:startColor="#0B1648" android:centerColor="#20246E" android:endColor="#3B2470" />
+    <corners android:radius="26dp" />
+    <stroke android:width="2dp" android:color="#4059C4" />
+</shape>

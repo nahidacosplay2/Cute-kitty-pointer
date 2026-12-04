@@ -26,6 +26,9 @@ final class KittyNotify {
         if ("minus".equals(kind)) return Color.rgb(255, 182, 0);
         if ("online".equals(kind)) return Color.rgb(55, 211, 155);
         if ("ready".equals(kind)) return Color.rgb(255, 216, 74);
+        if ("gift".equals(kind)) return Color.rgb(255, 143, 177);   // подарок — розовый
+        if ("star".equals(kind)) return Color.rgb(255, 175, 58);   // юбилей воспоминаний — медовый
+        if ("miss".equals(kind)) return Color.rgb(179, 157, 255);  // «скучаем» — лавандовый
         return Color.rgb(147, 197, 253); // hello и прочие приветствия
     }
 

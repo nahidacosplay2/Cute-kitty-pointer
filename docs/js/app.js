@@ -616,7 +616,15 @@ function render(state) {
   if (!book) return;
   const mine = book.points(me);
   view.setScores({ partnerPoints: book.points(partner), myPoints: mine });
+  const memo = book.history().length;
   view.setHistory(book.history(), now());
+  // юбилей совместных воспоминаний — отдельное милое уведомление
+  const mile = Math.floor(memo / 10);
+  if (state.mileSeen == null) state.mileSeen = mile;
+  else if (mile > state.mileSeen) {
+    state.mileSeen = mile;
+    appNotify('star', T.mileNews(mile * 10), T.mileText);
+  }
   celebrateRank(state, rankOf(mine));
   tickCooldown(state);
   pushAppState(state);
@@ -642,6 +650,30 @@ function celebrateRank(state, rank) {
  */
 function pushAppState(state) {
   if (!state.book || !hasAppBridge()) return;
+  try {
+    pushSnapshot(state);
+  } catch {
+    // любая причуда внутри снимка не должна оставлять виджет без данных:
+    // шлём урезанный снимок — очки и имена важнее остального
+    try {
+      appState({
+        v: 1,
+        my: state.book.points(me),
+        their: state.book.points(partner),
+        myName: nameOf(me),
+        theirName: nameOf(partner),
+        online: false,
+        seenAt: 0,
+        coolEnd: 0,
+        fresh: (state.fresh?.pics ?? 0) + (state.fresh?.lines ?? 0),
+        mode: state.mode,
+        at: Date.now(),
+      });
+    } catch { /* совсем беда — молча пропускаем */ }
+  }
+}
+
+function pushSnapshot(state) {
   const info = state.presence?.status() ?? { state: 'unknown', at: 0 };
   const left = state.book.cooldownLeft();
   appState({
@@ -756,7 +788,9 @@ function applyPresence(state) {
   const awayFor = info.state === 'online' || !info.at ? 0 : now() - info.at;
   if (!state.missSaid && awayFor > MISS_MS) {
     state.missSaid = true;
-    say(state, voice.say('miss'), LINE_HOLD_MS);
+    const missLine = voice.say('miss');
+    say(state, missLine, LINE_HOLD_MS);
+    appNotify('miss', T.missNews(nameOf(partner)), T.missText);
   }
   pushAppState(state);
 }

@@ -54,6 +54,7 @@ final class KittyWidget {
         String their = "—";
         boolean online = false;
         int fresh = 0; // сколько подарков (картинок и фраз) котик ещё не посмотрел
+        String mode = ""; // чей профиль открыт: murk — ночная тема, rere — пастельная
         String status = context.getString(R.string.widget_empty);
         String cool = context.getString(R.string.widget_dots);
 
@@ -82,6 +83,7 @@ final class KittyWidget {
                         ? context.getString(R.string.widget_wait, clock(coolEnd - now))
                         : context.getString(R.string.widget_ready);
                 fresh = Math.max(0, data.optInt("fresh", 0));
+                mode = data.optString("mode", "");
             } catch (RuntimeException | org.json.JSONException e) {
                 // кривой снимок — остаётся заготовка выше
             }
@@ -101,6 +103,24 @@ final class KittyWidget {
         } else {
             views.setViewVisibility(R.id.widget_fresh, View.GONE);
         }
+
+        // виджет одевается под профиль хозяйки: murk — неоновая ночь, rere — пастельная открытка
+        final boolean night = "murk".equals(mode);
+        views.setInt(R.id.widget_root, "setBackgroundResource",
+                night ? R.drawable.widget_bg_night : R.drawable.widget_bg_cute);
+        views.setImageViewResource(R.id.widget_cat,
+                night ? R.drawable.widget_cat_night : R.drawable.widget_cat);
+        views.setImageViewResource(R.id.widget_star,
+                night ? R.drawable.widget_star_night : R.drawable.widget_star);
+        views.setInt(R.id.widget_cool, "setBackgroundResource",
+                night ? R.drawable.widget_chip_night : R.drawable.widget_chip);
+        views.setTextColor(R.id.widget_title, night ? 0xFF9DF4FF : 0xFFE75480);
+        views.setTextColor(R.id.widget_names, night ? 0xFF8FA6E8 : 0xFFB589A6);
+        views.setTextColor(R.id.widget_my, night ? 0xFFFFFFFF : 0xFFFF6FA5);
+        views.setTextColor(R.id.widget_colon, night ? 0xFF6E86D8 : 0xFFE8AFC6);
+        views.setTextColor(R.id.widget_their, night ? 0xFFFFD84A : 0xFFFFB03A);
+        views.setTextColor(R.id.widget_status, night ? 0xFF8FF5DC : 0xFF96688A);
+        views.setTextColor(R.id.widget_cool, night ? 0xFF06204A : 0xFF6B4A00);
 
         Intent open = new Intent(context, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
