@@ -49,7 +49,10 @@ public class MainActivity extends Activity {
             "(function(){try{var b=window.KittyBridge;"
             + "var ok=b&&typeof b.state==='function'&&typeof b.notify==='function'"
             + "&&typeof b.heroPic==='function'&&typeof b.buzz==='function';"
-            + "return ok?'BRIDGE-OK':'BRIDGE-MISSING';}catch(e){return 'BRIDGE-ERROR';}})()";
+            + "if(!ok)return 'BRIDGE-MISSING';"
+            // KITTY_WIDGET=2 — отданная страничка уже умеет подсказывать, какой экран открыт
+            + "return 'BRIDGE-OK WIDGET='+(window.KITTY_WIDGET===2?2:0);"
+            + "}catch(e){return 'BRIDGE-ERROR';}})()";
 
     /** Читает цвет темы странички: <meta name="theme-color">. */
     private static final String THEME_COLOR_JS =

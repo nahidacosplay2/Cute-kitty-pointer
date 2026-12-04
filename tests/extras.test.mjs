@@ -984,12 +984,18 @@ test('раунд 17: виджет не молчит — знает, что пр�
   assert.ok(widget.includes('boolean opened'), 'виджет учитывает, что приложение открывали');
 
   // 4. мост проверяется на настоящей страничке прямо в сборке (раньше — нигде)
-  assert.ok(main.includes('BRIDGE_PROBE_JS') && main.includes("'BRIDGE-OK'"), 'приложение спрашивает у странички про мост');
+  assert.ok(main.includes('BRIDGE_PROBE_JS') && main.includes("'BRIDGE-OK WIDGET='"), 'приложение спрашивает у странички про мост');
   assert.ok(/KittyBridge\.markOpened\((MainActivity\.)?this\)/.test(main), 'открытие странички отмечается');
   assert.ok(main.includes('WIDGET-HINT-OK'), 'self-тест проверяет подсказку на пустом виджете');
   assert.ok(smoke.includes('js bridge: BRIDGE-OK') && smoke.includes('сайт не увидел мост'), 'smoke требует живой мост');
-  assert.ok(smoke.includes("grep -c 'widget screen'") && smoke.includes('сайт не прислал состояние'),
+  assert.ok(smoke.includes("grep -c 'widget screen'") && smoke.includes('состояния не прислал'),
     'smoke требует, чтобы сайт сам прислал состояние');
+  // метка «договора»: приложение собирается в ветке раньше, чем новый сайт попадает на Pages,
+  // поэтому строгая проверка снимка включается только для странички с KITTY_WIDGET=2
+  assert.ok(jsBridge.includes('globalThis.KITTY_WIDGET = 2'), 'сайт помечает свою версию протокола виджета');
+  assert.ok(main.includes('WIDGET=\'+(window.KITTY_WIDGET===2?2:0)'), 'проверка моста рассказывает версию странички');
+  assert.ok(smoke.includes('page_widget') && smoke.includes('на Pages ещё прошлый релиз сайта'),
+    'в ветке старая страничка не валит сборку, в main — проверка строгая');
   assert.ok(smoke.includes('WIDGET-HINT-OK'), 'smoke следит за подсказкой');
 
   // 5. ключ подписи больше не одноразовый: иначе обновление = удалить и поставить заново,
