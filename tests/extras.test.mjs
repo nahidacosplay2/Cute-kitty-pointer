@@ -965,6 +965,11 @@ test('раунд 17: виджет не молчит — знает, что пр�
   // 1. сайт рассказывает, какой экран открыт — иначе виджет не отличит «не открывали»
   //    от «открывали, но вход не выполнен», и котик видит глухое «открой приложение»
   assert.ok(jsBridge.includes('export function appScreen(name, kitty)'), 'мост умеет подсказывать экран');
+  // первая подсказка может не дойти (страничка ещё грузится) — повторяем её по «толчку» из приложения
+  assert.ok(jsBridge.includes("globalThis.addEventListener?.('focus'") && jsBridge.includes('sendScreen('),
+    'подсказка повторяется по focus — приложение шлёт его после загрузки и при возврате');
+  // и если мост есть, но не отвечает — не молчим в тряпочку, а пишем в консоль (logcat приложения)
+  assert.ok(jsBridge.includes("console.warn('kitty bridge: state упал"), 'сбой вызова моста не скрывается');
   assert.ok(app.includes("appScreen('login', me)"), 'страница входа сообщает о себе');
   assert.ok(app.includes("appScreen('app', me)"), 'своя страничка сообщает о себе');
   assert.ok(app.includes("appScreen('boot', me)"), 'загрузка странички сообщает о себе');
