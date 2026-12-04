@@ -991,7 +991,7 @@ test('раунд 17: виджет не молчит — знает, что пр�
   assert.ok(/KittyBridge\.markOpened\((MainActivity\.)?this\)/.test(main), 'открытие странички отмечается');
   assert.ok(main.includes('WIDGET-HINT-OK'), 'self-тест проверяет подсказку на пустом виджете');
   assert.ok(smoke.includes('js bridge: BRIDGE-OK') && smoke.includes('сайт не увидел мост'), 'smoke требует живой мост');
-  assert.ok(smoke.includes("grep -c 'widget screen'") && smoke.includes('состояния не прислал'),
+  assert.ok(smoke.includes("grep -cE 'widget screen (choose|login|boot|app)'") && smoke.includes('состояния не прислал'),
     'smoke требует, чтобы сайт сам прислал состояние');
   // метка «договора»: приложение собирается в ветке раньше, чем новый сайт попадает на Pages,
   // поэтому строгая проверка снимка включается только для странички с KITTY_WIDGET=2
