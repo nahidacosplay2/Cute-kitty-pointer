@@ -276,7 +276,7 @@ public class MainActivity extends Activity {
                 askNotificationPermission();
                 // сайт открылся — виджет узнает, что приложение не «заброшено»: если снимка
                 // почему-то нет, он скажет «войди в приложение», а не «открой приложение»
-                KittyBridge.markOpened(this);
+                KittyBridge.markOpened(MainActivity.this);
                 checkBridge();
                 nudgeSite();
             }
