@@ -3,27 +3,35 @@ package app.goodkitty.points;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.util.Log;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Мост «сайт → приложение». Сайт зовёт его из своего JavaScript (window.KittyBridge),
  * когда происходит что-то заметное:
  *   notify(kind, title, text) — показать милое уведомление;
- *   state(json)               — сохранить снимок состояния (очки, статус, таймер) для виджета;
+ *   state(json)               — сохранить снимок состояния (очки, статус, таймер) для виджета
+ *                               либо подсказку, какой экран открыт (screen: login/choose/…);
  *   buzz(pattern)             — коротко вибрировать в ответ на действие котика.
  *
  * Методы вызываются на фоновом потоке WebView, поэтому здесь только потокобезопасные вызовы:
  * NotificationManager, Vibrator и SharedPreferences.apply() такими и являются.
  */
 public class KittyBridge {
+    private static final String TAG = "GoodKitty";
+
     static final String PREFS = "kitty_widget";
-    static final String PREF_STATE = "state";
+    static final String PREF_STATE = "state";   // последний полный снимок (очки, статус, таймер)
     static final String PREF_PIC = "hero_pic";
+    static final String PREF_SCREEN = "screen";  // что показал сайт: login | choose | boot | app
+    static final String PREF_KITTY = "kitty";    // murk | rere — под кого одевается виджет
+    static final String PREF_OPENED = "opened";  // когда страничка сайта последний раз открывалась
     private static final int MAX_JSON = 8000;
     private static final int MAX_PIC_B64 = 400_000; // квадрат 224px в JPEG весит гораздо меньше
     private static final int MAX_STEPS = 12;      // столько кусочков узора вибрации примем
@@ -37,6 +45,18 @@ public class KittyBridge {
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Страничка сайта открылась в приложении. Виджет по этой отметке отличает «приложение
+     * ни разу не открывали» от «открывали, а снимок почему-то не дошёл» — и говорит разное.
+     */
+    static void markOpened(Context context) {
+        try {
+            prefs(context).edit().putLong(PREF_OPENED, System.currentTimeMillis()).apply();
+        } catch (RuntimeException e) {
+            // не смогли записать — не беда
+        }
     }
 
     private static String cut(String value, int max) {
@@ -124,10 +144,44 @@ public class KittyBridge {
         KittyWidget.update(context);
     }
 
+    /**
+     * Снимок для виджета. Два вида:
+     *   полный    — с очками (my/their): то, что виджет и показывает;
+     *   подсказка — только screen (login / choose / boot / app): очков в нём нет, зато виджет
+     *               знает, почему он пустой, и не стирает последние известные очки.
+     */
     @JavascriptInterface
     public void state(String json) {
         if (json == null || json.length() > MAX_JSON) return;
-        prefs(context).edit().putString(PREF_STATE, json).apply();
+        try {
+            JSONObject data = new JSONObject(json);
+            String kitty = data.optString("kitty", "");
+            if (data.has("my") && data.has("their")) {
+                // полный снимок: приложение открыто и котик внутри своей странички
+                SharedPreferences.Editor edit = prefs(context).edit()
+                        .putString(PREF_STATE, json)
+                        .putString(PREF_SCREEN, "app")
+                        .putLong(PREF_OPENED, System.currentTimeMillis());
+                if (!kitty.isEmpty()) edit.putString(PREF_KITTY, kitty);
+                edit.apply();
+                Log.i(TAG, "widget snapshot my=" + data.optInt("my", 0) + " their=" + data.optInt("their", 0)
+                        + " online=" + data.optBoolean("online", false) + " fresh=" + data.optInt("fresh", 0)
+                        + " kitty=" + kitty);
+            } else {
+                String screen = data.optString("screen", "");
+                if (screen.isEmpty()) return;
+                SharedPreferences.Editor edit = prefs(context).edit().putString(PREF_SCREEN, screen);
+                if (!kitty.isEmpty()) edit.putString(PREF_KITTY, kitty);
+                edit.apply();
+                Log.i(TAG, "widget screen " + screen + " kitty=" + kitty);
+            }
+        } catch (org.json.JSONException e) {
+            Log.w(TAG, "widget state: снимок не разобрать — пропускаем");
+            return;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "widget state: сбой — пропускаем");
+            return;
+        }
         KittyWidget.update(context);
     }
 }

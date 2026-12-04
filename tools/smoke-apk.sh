@@ -32,6 +32,35 @@ done
 sleep 6 # страничке нужно ещё немного, чтобы дорисоваться
 journal="$(kitty_log | sed -E 's/^.*GoodKitty *: *//' | tail -n 8 | oneline)"
 
+# Мост и снимок проверяем сразу после загрузки, пока журнал не очищен для self-теста виджета.
+# Приложение само спрашивает у странички, видит ли она window.KittyBridge: раньше это не
+# проверялось нигде, и мёртвый мост уезжал в релиз, а виджет молчал.
+bridge_ok="$(kitty_log | grep -c 'js bridge: BRIDGE-OK')"
+site_push="$(kitty_log | grep -c 'widget screen')"
+bridge_log="$(kitty_log | grep 'js bridge' | tail -n 2 | oneline)"
+push_log="$(kitty_log | grep 'widget' | tail -n 3 | oneline)"
+case "$bridge_ok" in
+  [1-9]*) note "мост" "сайт видит window.KittyBridge: снимок, уведомления и вибрация доедут" ;;
+  *) bad "мост" "сайт не увидел мост: ${bridge_log:-в logcat нет строки «js bridge»}" ;;
+esac
+# И сайт правда шлёт состояние: на эмуляторе вход не выполнен, поэтому приходит подсказка об
+# экране («widget screen choose») — тем же путём, что и очки (KittyBridge.state → prefs).
+# Нет её — значит сайт с приложением не разговаривает, и виджет останется пустым.
+# Проверка строгая только для странички с KITTY_WIDGET=2: приложение в ветке собирается
+# раньше, чем его сайт попадает в main, и до слияния на Pages лежит прошлый релиз.
+page_widget="$(kitty_log | grep -o 'WIDGET=[0-9]' | tail -n 1 | cut -d= -f2)"
+case "$page_widget" in
+  2)
+    case "$site_push" in
+      [1-9]*) note "сайт-снимок" "сайт сам прислал состояние для виджета (KittyBridge.state дошёл)" ;;
+      *) bad "сайт-снимок" "сайт знает про виджет, но состояния не прислал: виджет останется пустым%0A${push_log:-(журнал пуст)}" ;;
+    esac
+    ;;
+  *)
+    note "сайт-снимок" "на Pages ещё прошлый релиз сайта (без подсказок экрана) — проверка станет строгой после слияния в main; мост живой, это отдельная проверка"
+    ;;
+esac
+
 resumed="$(adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | head -n 4 | oneline)"
 case "$resumed" in
   *"$PKG/.MainActivity"*) window="приложение на экране" ;;
@@ -78,6 +107,15 @@ chain="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-STATE-OK
 case "$chain" in
   [1-9]*) note "виджет-цепочка" "мост → prefs → виджет: имена и огонёк «там новое» на месте" ;;
   *) bad "виджет-цепочка" "снимок не дошёл до виджета: ${inflate_log:-нет строк KittySelfTest в logcat}" ;;
+esac
+
+# подсказка на пустом виджете: снимка нет, сайт сказал «показан вход» — виджет просит войти,
+# а не повторяет «открой приложение» (именно эта строка и путала котика: он открывал, а ничего)
+hint="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep -c 'WIDGET-HINT-OK' | tr -d '\r')"
+hint_bad="$(adb logcat -d -s KittySelfTest:V 2>/dev/null | grep 'WIDGET-HINT-BAD' | head -n 1 | tr -d '\r')"
+case "$hint" in
+  [1-9]*) note "виджет-подсказка" "пустой виджет просит войти, а не «открой приложение»" ;;
+  *) bad "виджет-подсказка" "подсказка на пустом виджете не та: ${hint_bad:-нет строки WIDGET-HINT в logcat}" ;;
 esac
 
 # вибрация: сайт зовёт window.KittyBridge.buzz(...), а в WebView нет navigator.vibrate.

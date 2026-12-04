@@ -5,6 +5,8 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.util.Log;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -29,18 +31,11 @@ final class KittyWidget {
             if (ids == null || ids.length == 0) return;
             manager.updateAppWidget(ids, build(context));
         } catch (RuntimeException e) {
-            // Любая неожиданность (кривой снимок, сбой ресурсов) не должна оставлять launcher
-            // с навсегда мёртвым виджетом: пробуем показать хотя бы пустую заготовку макета.
-            try {
-                AppWidgetManager manager = AppWidgetManager.getInstance(context);
-                ComponentName name = new ComponentName(context, KittyWidgetProvider.class);
-                int[] ids = manager == null ? null : manager.getAppWidgetIds(name);
-                if (manager != null && ids != null && ids.length > 0) {
-                    manager.updateAppWidget(ids, new RemoteViews(context.getPackageName(), R.layout.widget_kitty));
-                }
-            } catch (RuntimeException ignored) {
-                // совсем беда — молча пропускаем: следующий TICK попробует ещё раз
-            }
+            // Сбой при сборке не должен затирать то, что уже нарисовано на домашнем экране:
+            // прежняя версия в этом случае подсовывала пустую заготовку макета — и виджет
+            // навсегда оставался с «открой приложение», хотя снимок лежал в памяти.
+            // Теперь просто пропускаем перерисовку: следующий TICK попробует ещё раз.
+            Log.w("GoodKitty", "widget: не удалось перерисовать (" + e + ")");
         }
     }
 
@@ -53,45 +48,67 @@ final class KittyWidget {
         String my = "—";
         String their = "—";
         boolean online = false;
+        boolean hasScores = false; // сайт уже присылал очки — есть что показывать
         int fresh = 0; // сколько подарков (картинок и фраз) котик ещё не посмотрел
-        String mode = ""; // чей профиль открыт: murk — ночная тема, rere — пастельная
         String status = context.getString(R.string.widget_empty);
+        String namesLine = context.getString(R.string.widget_names_empty);
         String cool = context.getString(R.string.widget_dots);
 
-        String json = KittyBridge.prefs(context).getString(KittyBridge.PREF_STATE, null);
+        SharedPreferences prefs = KittyBridge.prefs(context);
+        String json = prefs.getString(KittyBridge.PREF_STATE, null);
+        // какой экран показал сайт и открывали ли приложение вообще — по этому виджет понимает,
+        // что написать вместо глухого «открой приложение»
+        String screen = prefs.getString(KittyBridge.PREF_SCREEN, "");
+        String kitty = prefs.getString(KittyBridge.PREF_KITTY, ""); // murk — ночь, rere — пастель
+        boolean opened = prefs.getLong(KittyBridge.PREF_OPENED, 0L) > 0L || !screen.isEmpty();
+
         if (json != null) {
             try {
                 JSONObject data = new JSONObject(json);
-                myName = optName(data, "myName");
-                theirName = optName(data, "theirName");
-                my = String.valueOf(data.optInt("my", 0));
-                their = String.valueOf(data.optInt("their", 0));
-                online = data.optBoolean("online", false);
-                long seenAt = data.optLong("seenAt", 0L);
-                long coolEnd = data.optLong("coolEnd", 0L);
-                long now = System.currentTimeMillis();
+                hasScores = data.has("my") && data.has("their");
+                if (data.optString("kitty", "").length() > 0) kitty = data.optString("kitty", "");
+                if (hasScores) {
+                    myName = optName(data, "myName");
+                    theirName = optName(data, "theirName");
+                    my = String.valueOf(data.optInt("my", 0));
+                    their = String.valueOf(data.optInt("their", 0));
+                    online = data.optBoolean("online", false);
+                    long seenAt = data.optLong("seenAt", 0L);
+                    long coolEnd = data.optLong("coolEnd", 0L);
+                    long now = System.currentTimeMillis();
 
-                if (theirName == null) theirName = context.getString(R.string.widget_partner);
-                if (online) {
-                    status = context.getString(R.string.widget_online, theirName);
-                } else if (seenAt > 0) {
-                    status = context.getString(R.string.widget_was, theirName, ago(context, now - seenAt));
-                } else {
-                    status = context.getString(R.string.widget_quiet, theirName);
+                    if (theirName == null) theirName = context.getString(R.string.widget_partner);
+                    if (online) {
+                        status = context.getString(R.string.widget_online, theirName);
+                    } else if (seenAt > 0) {
+                        status = context.getString(R.string.widget_was, theirName, ago(context, now - seenAt));
+                    } else {
+                        status = context.getString(R.string.widget_quiet, theirName);
+                    }
+                    cool = coolEnd > now
+                            ? context.getString(R.string.widget_wait, clock(coolEnd - now))
+                            : context.getString(R.string.widget_ready);
+                    fresh = Math.max(0, data.optInt("fresh", 0));
+                    namesLine = names(context, myName, theirName);
                 }
-                cool = coolEnd > now
-                        ? context.getString(R.string.widget_wait, clock(coolEnd - now))
-                        : context.getString(R.string.widget_ready);
-                fresh = Math.max(0, data.optInt("fresh", 0));
-                mode = data.optString("mode", "");
             } catch (RuntimeException | org.json.JSONException e) {
                 // кривой снимок — остаётся заготовка выше
             }
         }
 
+        if (!hasScores) {
+            // очков ещё нет: говорим, что именно нужно сделать, а не «открой приложение» —
+            // приложение котик уже открыл, а виджет всё равно молчит
+            namesLine = context.getString(opened ? R.string.widget_names_opened : R.string.widget_names_empty);
+            if ("login".equals(screen)) status = context.getString(R.string.widget_need_login);
+            else if ("choose".equals(screen)) status = context.getString(R.string.widget_need_choose);
+            else if (!screen.isEmpty()) status = context.getString(R.string.widget_counting);
+            else if (opened) status = context.getString(R.string.widget_opened);
+        }
+
         views.setTextViewText(R.id.widget_my, my);
         views.setTextViewText(R.id.widget_their, their);
-        views.setTextViewText(R.id.widget_names, names(context, myName, theirName));
+        views.setTextViewText(R.id.widget_names, namesLine);
         views.setTextViewText(R.id.widget_status, status);
         views.setTextViewText(R.id.widget_cool, cool);
         views.setImageViewResource(R.id.widget_dot, online ? R.drawable.dot_on : R.drawable.dot_off);
@@ -105,7 +122,7 @@ final class KittyWidget {
         }
 
         // окошко с картинкой героя: приходит с сайта base64-ом и меняется вместе с персонажем
-        String pic = KittyBridge.prefs(context).getString(KittyBridge.PREF_PIC, null);
+        String pic = prefs.getString(KittyBridge.PREF_PIC, null);
         if (pic != null) {
             try {
                 byte[] bytes = android.util.Base64.decode(pic, android.util.Base64.DEFAULT);
@@ -120,8 +137,10 @@ final class KittyWidget {
             }
         }
 
-        // виджет одевается под профиль хозяйки: murk — неоновая ночь, rere — пастельная открытка
-        final boolean night = "murk".equals(mode);
+        // виджет одевается под профиль хозяйки: murk — неоновая ночь, rere — пастельная открытка.
+        // Раньше сюда попадало поле mode («shared»/«demo» — про хранилище, а не про котика),
+        // поэтому ночная тема не включалась никогда.
+        final boolean night = "murk".equals(kitty);
         views.setInt(R.id.widget_root, "setBackgroundResource",
                 night ? R.drawable.widget_bg_night : R.drawable.widget_bg_cute);
         views.setImageViewResource(R.id.widget_cat,

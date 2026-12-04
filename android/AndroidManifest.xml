@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Android 13+: милые уведомления сайта показываются только с разрешения котика. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- После перезагрузки виджет снова заводит свой минутный отсчёт (см. KittyWidgetProvider). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -37,6 +39,11 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="app.goodkitty.points.TICK" />
                 <action android:name="app.goodkitty.points.STATE" />
+                <!-- отсчёт «сколько до подарка» живёт после перезагрузки и обновления приложения -->
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
