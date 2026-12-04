@@ -917,6 +917,14 @@ test('раунд 16: в виджете окошко с картинкой гер
 
   // мост: новый метод heroPic с аннотацией и ограничением размера
   assert.ok(bridge.includes('@JavascriptInterface') && bridge.includes('public void heroPic(String base64)'), 'метод моста heroPic');
+  // аннотация не повторяется дважды подряд и есть у каждого метода моста
+  assert.ok(!bridge.includes('@JavascriptInterface' + String.fromCharCode(10) + '    @JavascriptInterface'), 'без дубля аннотаций');
+  assert.ok(!/\*\/[\s\S]{0,200}?\*\/[\s\S]{0,40}?@JavascriptInterface[\s\S]{0,40}?@JavascriptInterface/.test(bridge), 'аннотация не стоит дважды');
+  for (const m of ['notify(String kind', 'buzz(String pattern', 'heroPic(String base64', 'state(String json)']) {
+    const at = bridge.indexOf('public void ' + m.slice(0, m.indexOf('(')) + '(');
+    const before = bridge.slice(Math.max(0, at - 60), at);
+    assert.ok(before.includes('@JavascriptInterface'), 'аннотация у метода ' + m);
+  }
   assert.ok(bridge.includes('MAX_PIC_B64') && bridge.includes('PREF_PIC'), 'base64 хранится в prefs с лимитом');
 
   // виджет: декодирует и вставляет битмап, прячет окошко пока картинки нет

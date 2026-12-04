@@ -113,7 +113,6 @@ public class KittyBridge {
         }
     }
 
-    @JavascriptInterface
     /**
      * Картинка героя для окошка в виджете: base64-JPEG, сайт шлёт её при каждой смене
      * персонажа. Сохраняем и сразу перерисовываем виджет.
@@ -125,6 +124,7 @@ public class KittyBridge {
         KittyWidget.update(context);
     }
 
+    @JavascriptInterface
     public void state(String json) {
         if (json == null || json.length() > MAX_JSON) return;
         prefs(context).edit().putString(PREF_STATE, json).apply();
