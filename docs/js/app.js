@@ -7,7 +7,7 @@ import {
 } from './auth-flow.js';
 import { CONFIG, PROFILES, SITE_BASE, STICKERS, asset } from './config.js';
 import { linkProblem, openBook, profileMemory } from './connection.js';
-import { appNotify, appState, hasAppBridge } from './bridge.js';
+import { appHeroPic, appNotify, appState, hasAppBridge } from './bridge.js';
 import { now, syncClock } from './core/clock.js';
 import { cryptoAvailable } from './core/crypto.js';
 import { ApiError, readVault } from './core/github.js';
@@ -418,6 +418,7 @@ function updateHero(state) {
     state.heroSrc = pick.src;
     state.heroShown = true;
     state.view.setHero(pick);
+    pushHeroPic(state, pick.src); // виджет на домашнем экране показывает ту же картинку
     return;
   }
   // Своя картинка ещё не скачана и не расшифрована: начинаем, а пока показываем что-нибудь готовое.
@@ -444,6 +445,7 @@ function updateHero(state) {
       state.heroAt = Date.now();
     }
     state.view.setHero(ready);
+    if (ready?.src) pushHeroPic(state, ready.src);
   }
 }
 
@@ -648,6 +650,40 @@ function celebrateRank(state, rank) {
  * очки обоих котиков, статус напарника и когда закончится заряд звёздочки.
  * Таймер виджет докручивает сам, поэтому часто слать снимок не нужно.
  */
+/**
+ * Кладём картинку героя в виджет: обрезаем до квадрата 224px, пакуем в JPEG и шлём
+ * приложению через мост. Одна и та же картинка повторно не шлётся.
+ */
+const HERO_PIC_PX = 224;
+function pushHeroPic(state, src) {
+  if (!src || !hasAppBridge()) return;
+  if (state.picSentSrc === src) return;
+  state.picSentSrc = src;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas');
+      c.width = HERO_PIC_PX;
+      c.height = HERO_PIC_PX;
+      const g = c.getContext('2d');
+      g.fillStyle = '#FFF6EC'; // подложка: у JPEG нет прозрачности
+      g.fillRect(0, 0, c.width, c.height);
+      const k = Math.max(c.width / img.naturalWidth, c.height / img.naturalHeight);
+      const w = img.naturalWidth * k;
+      const h = img.naturalHeight * k;
+      g.drawImage(img, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      const data = c.toDataURL('image/jpeg', 0.82);
+      appHeroPic(data.slice(data.indexOf(',') + 1));
+    } catch {
+      // домен картинки не дал CORS — холст «испорчен», виджет останется без фото
+      state.picSentSrc = null;
+    }
+  };
+  img.onerror = () => { state.picSentSrc = null; };
+  img.src = src;
+}
+
 function pushAppState(state) {
   if (!state.book || !hasAppBridge()) return;
   try {
